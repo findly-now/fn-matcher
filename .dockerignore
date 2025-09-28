@@ -1,0 +1,32 @@
+# Build artifacts
+target/
+**/*.rs.bk
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Git
+.git/
+.gitignore
+
+# Documentation
+README.md
+docs/
+
+# Tests
+tests/
+
+# Development files
+.env
+.env.local
+docker-compose.yml
+
+# Cargo lock for faster builds (already copied explicitly)
+# Cargo.lock
