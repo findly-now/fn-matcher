@@ -4,6 +4,7 @@ name: fn-matcher-dev
 services:
   postgres:
     image: postgis/postgis:16-3.4
+    platform: linux/amd64
     environment:
       POSTGRES_DB: fn_matcher
       POSTGRES_USER: postgres
@@ -34,12 +35,14 @@ services:
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.4.0
+    platform: linux/amd64
     environment:
       ZOOKEEPER_CLIENT_PORT: 2181
       ZOOKEEPER_TICK_TIME: 2000
 
   kafka:
     image: confluentinc/cp-kafka:7.4.0
+    platform: linux/amd64
     depends_on:
       - zookeeper
     ports:

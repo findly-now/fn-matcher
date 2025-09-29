@@ -26,7 +26,28 @@ curl http://localhost:3000/health
 make e2e-test
 ```
 
-## Core Features
+## Implementation Status
+
+⚠️ **Current Status: Domain Architecture Complete, Infrastructure Implementation Needed**
+
+### ✅ **Implemented**
+- **Domain Models**: Complete DDD structure with entities, value objects, and services
+- **Business Logic**: Multi-factor matching algorithm design and confidence scoring
+- **Configuration**: Docker, Kafka, database setup and environment configuration
+- **Documentation**: Comprehensive development guides and business context
+
+### 🚧 **Partially Implemented**
+- **Repository Pattern**: Interfaces defined, PostgreSQL implementation needed
+- **API Endpoints**: Route structure exists, handlers need implementation
+- **Event Processing**: Kafka consumer configured, processing logic needed
+
+### ❌ **Not Yet Implemented**
+- **Core Matching Algorithm**: Multi-factor scoring implementation
+- **PostGIS Integration**: Spatial queries for location matching
+- **API Route Handlers**: GET /matches, POST /matches/{id}/claim endpoints
+- **E2E Testing**: Test framework setup needed
+
+## Planned Core Features
 
 - **Multi-factor matching**: Location, visual similarity, text analysis, temporal proximity
 - **Confidence scoring**: ML-based match quality assessment
