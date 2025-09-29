@@ -145,10 +145,10 @@ The service uses a sophisticated algorithm combining multiple factors:
 
 ```rust
 pub struct MatchingWeights {
-    location: f64,      // 0.4 - Physical proximity (most important)
-    visual: f64,        // 0.3 - AI visual similarity
-    text: f64,          // 0.2 - Description matching
-    temporal: f64,      // 0.1 - Time proximity
+    location: f64,      // 0.40 - Physical proximity (most important)
+    visual: f64,        // 0.35 - AI visual similarity
+    text: f64,          // 0.15 - Description matching
+    temporal: f64,      // 0.10 - Time proximity
 }
 
 impl MatchingService {

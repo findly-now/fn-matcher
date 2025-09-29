@@ -161,3 +161,22 @@ pub struct PostClaimedData {
     pub claim_message: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchExpiredEvent {
+    pub id: String,
+    pub event_type: String,
+    pub timestamp: DateTime<Utc>,
+    pub version: u32,
+    pub data: MatchExpiredData,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchExpiredData {
+    pub match_id: Uuid,
+    pub post_id: Uuid,
+    pub matched_post_id: Uuid,
+    pub reporter_id: String,
+    pub matcher_id: String,
+    pub expiration_reason: String,
+}
+

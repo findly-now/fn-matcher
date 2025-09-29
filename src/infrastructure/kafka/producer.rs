@@ -1,5 +1,5 @@
 use crate::infrastructure::config::KafkaConfig;
-use crate::infrastructure::kafka::events::{PostClaimedEvent, PostMatchedEvent};
+use crate::infrastructure::kafka::events::{PostClaimedEvent, PostMatchedEvent, MatchExpiredEvent};
 use anyhow::{Context, Result};
 use chrono::Utc;
 use rdkafka::producer::{FutureProducer, FutureRecord};
@@ -99,6 +99,39 @@ impl KafkaEventProducer {
             .context("Failed to publish PostClaimed event")?;
 
         info!("Published PostClaimed event for post {}", post_id);
+
+        Ok(())
+    }
+
+    pub async fn publish_match_expired(
+        &self,
+        match_id: Uuid,
+        post_id: Uuid,
+        matched_post_id: Uuid,
+        reporter_id: String,
+        matcher_id: String,
+        expiration_reason: String,
+    ) -> Result<()> {
+        let event = MatchExpiredEvent {
+            id: Uuid::new_v4().to_string(),
+            event_type: "match.expired".to_string(),
+            timestamp: Utc::now(),
+            version: 1,
+            data: crate::infrastructure::kafka::events::MatchExpiredData {
+                match_id,
+                post_id,
+                matched_post_id,
+                reporter_id,
+                matcher_id,
+                expiration_reason,
+            },
+        };
+
+        self.publish_event(&self.config.topics.posts_matching, &event)
+            .await
+            .context("Failed to publish MatchExpired event")?;
+
+        info!("Published MatchExpired event for match {}", match_id);
 
         Ok(())
     }
