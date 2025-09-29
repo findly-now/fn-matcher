@@ -1,5 +1,6 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::env;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -7,6 +8,7 @@ pub struct AppConfig {
     pub database: DatabaseConfig,
     pub kafka: KafkaConfig,
     pub redis: RedisConfig,
+    pub matching: MatchingConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,14 +50,83 @@ pub struct RedisConfig {
     pub url: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MatchingConfig {
+    pub location_weight: f64,
+    pub visual_weight: f64,
+    pub text_weight: f64,
+    pub temporal_weight: f64,
+}
+
 impl AppConfig {
     pub fn load() -> Result<Self> {
-        // Load from environment variables
-        let config = envy::from_env::<AppConfig>()
-            .or_else(|_| {
-                // Fallback to default configuration for development
-                Ok(AppConfig::default())
-            })?;
+        // Start with default configuration
+        let mut config = AppConfig::default();
+
+        // Load server configuration
+        if let Ok(port) = env::var("PORT") {
+            config.server.port = port.parse().unwrap_or(8003);
+        }
+
+        // Load database configuration
+        if let Ok(database_url) = env::var("DATABASE_URL") {
+            config.database.url = database_url;
+        }
+        if let Ok(max_conn) = env::var("DATABASE_MAX_CONNECTIONS") {
+            config.database.max_connections = max_conn.parse().unwrap_or(10);
+        }
+
+        // Load Kafka configuration with new environment variable names
+        if let Ok(brokers) = env::var("KAFKA_BROKERS") {
+            config.kafka.brokers = brokers;
+        }
+        if let Ok(group_id) = env::var("KAFKA_GROUP_ID") {
+            config.kafka.group_id = group_id;
+        }
+
+        // Load Kafka topics with updated variable names from fn-infra
+        if let Ok(posts_lifecycle) = env::var("KAFKA_TOPICS_POSTS_LIFECYCLE") {
+            config.kafka.topics.posts_lifecycle = posts_lifecycle;
+        }
+        if let Ok(media_ai_enrichment) = env::var("KAFKA_TOPICS_MEDIA_AI_ENRICHMENT") {
+            config.kafka.topics.media_ai_enrichment = media_ai_enrichment;
+        }
+        if let Ok(posts_matching) = env::var("KAFKA_TOPICS_POSTS_MATCHING") {
+            config.kafka.topics.posts_matching = posts_matching;
+        }
+
+        // Load Kafka security configuration
+        if let Ok(protocol) = env::var("KAFKA_SECURITY_PROTOCOL") {
+            config.kafka.security.protocol = protocol;
+        }
+        if let Ok(mechanisms) = env::var("KAFKA_SASL_MECHANISMS") {
+            config.kafka.security.mechanisms = mechanisms;
+        }
+        if let Ok(username) = env::var("KAFKA_SASL_USERNAME") {
+            config.kafka.security.username = username;
+        }
+        if let Ok(password) = env::var("KAFKA_SASL_PASSWORD") {
+            config.kafka.security.password = password;
+        }
+
+        // Load Redis configuration
+        if let Ok(redis_url) = env::var("REDIS_URL") {
+            config.redis.url = redis_url;
+        }
+
+        // Load matching algorithm weights with updated variable names from fn-infra
+        if let Ok(location_weight) = env::var("MATCHING_LOCATION_WEIGHT") {
+            config.matching.location_weight = location_weight.parse().unwrap_or(0.40);
+        }
+        if let Ok(visual_weight) = env::var("MATCHING_VISUAL_WEIGHT") {
+            config.matching.visual_weight = visual_weight.parse().unwrap_or(0.35);
+        }
+        if let Ok(text_weight) = env::var("MATCHING_TEXT_WEIGHT") {
+            config.matching.text_weight = text_weight.parse().unwrap_or(0.15);
+        }
+        if let Ok(temporal_weight) = env::var("MATCHING_TEMPORAL_WEIGHT") {
+            config.matching.temporal_weight = temporal_weight.parse().unwrap_or(0.10);
+        }
 
         Ok(config)
     }
@@ -75,7 +146,7 @@ impl Default for AppConfig {
                 brokers: "localhost:9092".to_string(),
                 group_id: "fn-matcher".to_string(),
                 topics: KafkaTopics {
-                    posts_lifecycle: "posts.lifecycle".to_string(),
+                    posts_lifecycle: "posts.events".to_string(),
                     media_ai_enrichment: "media-ai.enrichment".to_string(),
                     posts_matching: "posts.matching".to_string(),
                 },
@@ -88,6 +159,12 @@ impl Default for AppConfig {
             },
             redis: RedisConfig {
                 url: "redis://localhost:6379".to_string(),
+            },
+            matching: MatchingConfig {
+                location_weight: 0.40,
+                visual_weight: 0.35,
+                text_weight: 0.15,
+                temporal_weight: 0.10,
             },
         }
     }

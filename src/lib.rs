@@ -42,8 +42,13 @@ pub async fn run() -> Result<()> {
     let match_repository = Arc::new(PostgresMatchRepository::new(database_pool.clone()));
     let post_repository = Arc::new(PostgresPostRepository::new(database_pool.clone()));
 
-    // Setup domain services
-    let matching_engine = Arc::new(MatchingEngine::new());
+    // Setup domain services with configured weights
+    let matching_engine = Arc::new(MatchingEngine::with_weights(
+        config.matching.location_weight,
+        config.matching.visual_weight,
+        config.matching.text_weight,
+        config.matching.temporal_weight,
+    ));
 
     // Setup event handlers
     let mut post_created_handler = PostCreatedHandler::new(

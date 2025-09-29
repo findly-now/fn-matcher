@@ -105,6 +105,26 @@ impl MatchingEngine {
         }
     }
 
+    pub fn with_weights(
+        location_weight: f64,
+        visual_weight: f64,
+        text_weight: f64,
+        temporal_weight: f64,
+    ) -> Self {
+        let mut rules = HashMap::new();
+        rules.insert("default".to_string(), MatchingRule::default());
+
+        Self {
+            similarity_scorer: SimilarityScorer::new(
+                location_weight,
+                visual_weight,
+                text_weight,
+                temporal_weight,
+            ),
+            matching_rules: rules,
+        }
+    }
+
     pub async fn find_matches_for_post(
         &self,
         post: &PostMetadata,
