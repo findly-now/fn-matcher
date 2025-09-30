@@ -32,7 +32,7 @@ pub struct KafkaConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct KafkaTopics {
-    pub posts_lifecycle: String,
+    pub posts_events: String,
     pub media_ai_enrichment: String,
     pub posts_matching: String,
 }
@@ -56,6 +56,15 @@ pub struct MatchingConfig {
     pub visual_weight: f64,
     pub text_weight: f64,
     pub temporal_weight: f64,
+    pub thresholds: ConfidenceThresholds,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ConfidenceThresholds {
+    pub auto_notify: f64,      // 0.85 - Automatically notify both parties
+    pub surface_match: f64,    // 0.70 - Show match in UI
+    pub human_review: f64,     // 0.50 - Flag for manual review
+    pub discard: f64,          // 0.30 - Don't store low-confidence matches
 }
 
 impl AppConfig {
@@ -65,7 +74,7 @@ impl AppConfig {
 
         // Load server configuration
         if let Ok(port) = env::var("PORT") {
-            config.server.port = port.parse().unwrap_or(8003);
+            config.server.port = port.parse().unwrap_or(3000);
         }
 
         // Load database configuration
@@ -84,9 +93,9 @@ impl AppConfig {
             config.kafka.group_id = group_id;
         }
 
-        // Load Kafka topics with updated variable names from fn-infra
-        if let Ok(posts_lifecycle) = env::var("KAFKA_TOPICS_POSTS_LIFECYCLE") {
-            config.kafka.topics.posts_lifecycle = posts_lifecycle;
+        // Load Kafka topics with correct names from documentation
+        if let Ok(posts_events) = env::var("KAFKA_TOPICS_POSTS") {
+            config.kafka.topics.posts_events = posts_events;
         }
         if let Ok(media_ai_enrichment) = env::var("KAFKA_TOPICS_MEDIA_AI_ENRICHMENT") {
             config.kafka.topics.media_ai_enrichment = media_ai_enrichment;
@@ -128,6 +137,20 @@ impl AppConfig {
             config.matching.temporal_weight = temporal_weight.parse().unwrap_or(0.10);
         }
 
+        // Load confidence thresholds
+        if let Ok(auto_notify) = env::var("MATCHING_THRESHOLD_AUTO_NOTIFY") {
+            config.matching.thresholds.auto_notify = auto_notify.parse().unwrap_or(0.85);
+        }
+        if let Ok(surface_match) = env::var("MATCHING_THRESHOLD_SURFACE_MATCH") {
+            config.matching.thresholds.surface_match = surface_match.parse().unwrap_or(0.70);
+        }
+        if let Ok(human_review) = env::var("MATCHING_THRESHOLD_HUMAN_REVIEW") {
+            config.matching.thresholds.human_review = human_review.parse().unwrap_or(0.50);
+        }
+        if let Ok(discard) = env::var("MATCHING_THRESHOLD_DISCARD") {
+            config.matching.thresholds.discard = discard.parse().unwrap_or(0.30);
+        }
+
         Ok(config)
     }
 }
@@ -136,7 +159,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             server: ServerConfig {
-                port: 8003,
+                port: 3000,
             },
             database: DatabaseConfig {
                 url: "postgresql://localhost:5432/fn_matcher".to_string(),
@@ -146,7 +169,7 @@ impl Default for AppConfig {
                 brokers: "localhost:9092".to_string(),
                 group_id: "fn-matcher".to_string(),
                 topics: KafkaTopics {
-                    posts_lifecycle: "posts.events".to_string(),
+                    posts_events: "posts.events".to_string(),
                     media_ai_enrichment: "media-ai.enrichment".to_string(),
                     posts_matching: "posts.matching".to_string(),
                 },
@@ -165,6 +188,12 @@ impl Default for AppConfig {
                 visual_weight: 0.35,
                 text_weight: 0.15,
                 temporal_weight: 0.10,
+                thresholds: ConfidenceThresholds {
+                    auto_notify: 0.85,
+                    surface_match: 0.70,
+                    human_review: 0.50,
+                    discard: 0.30,
+                },
             },
         }
     }

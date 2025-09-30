@@ -54,13 +54,40 @@ pub enum ClaimEvent {
 }
 
 impl Claim {
+    pub fn from_db(
+        id: Uuid,
+        match_id: Uuid,
+        post_id: Uuid,
+        claimer_id: String,
+        reporter_id: String,
+        claim_message: Option<String>,
+        status: ClaimStatus,
+        created_at: DateTime<Utc>,
+        updated_at: DateTime<Utc>,
+        resolved_at: Option<DateTime<Utc>>,
+    ) -> Self {
+        Self {
+            id,
+            match_id,
+            post_id,
+            claimer_id,
+            reporter_id,
+            claim_message,
+            status,
+            created_at,
+            updated_at,
+            resolved_at,
+            events: Vec::new(),
+        }
+    }
+
     pub fn new(
         match_id: Uuid,
         post_id: Uuid,
         claimer_id: String,
         reporter_id: String,
         claim_message: Option<String>,
-    ) -> Self {
+    ) -> Result<Self, ClaimError> {
         let id = Uuid::new_v4();
         let now = Utc::now();
 
@@ -85,7 +112,7 @@ impl Claim {
             message: claim_message,
         });
 
-        claim
+        Ok(claim)
     }
 
     pub fn approve(&mut self, approved_by: String) -> Result<(), ClaimError> {
@@ -199,10 +226,7 @@ impl Claim {
         std::mem::take(&mut self.events)
     }
 
-    pub fn has_events(&self) -> bool {
-        !self.events.is_empty()
-    }
-
+    // Getters
     pub fn id(&self) -> Uuid {
         self.id
     }
@@ -223,8 +247,8 @@ impl Claim {
         &self.reporter_id
     }
 
-    pub fn claim_message(&self) -> &Option<String> {
-        &self.claim_message
+    pub fn claim_message(&self) -> Option<&str> {
+        self.claim_message.as_deref()
     }
 
     pub fn status(&self) -> &ClaimStatus {
@@ -243,31 +267,8 @@ impl Claim {
         self.resolved_at
     }
 
-    pub fn from_db(
-        id: Uuid,
-        match_id: Uuid,
-        post_id: Uuid,
-        claimer_id: String,
-        reporter_id: String,
-        claim_message: Option<String>,
-        status: ClaimStatus,
-        created_at: DateTime<Utc>,
-        updated_at: DateTime<Utc>,
-        resolved_at: Option<DateTime<Utc>>,
-    ) -> Self {
-        Self {
-            id,
-            match_id,
-            post_id,
-            claimer_id,
-            reporter_id,
-            claim_message,
-            status,
-            created_at,
-            updated_at,
-            resolved_at,
-            events: Vec::new(),
-        }
+    pub fn has_events(&self) -> bool {
+        !self.events.is_empty()
     }
 }
 

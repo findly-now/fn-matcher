@@ -1,7 +1,7 @@
-use crate::domain::entities::{Match, MatchStatus, Claim, ClaimStatus};
+use crate::domain::entities::{Match, Claim, ClaimStatus};
 use crate::domain::errors::RepositoryError;
 use crate::domain::services::MatchRepository;
-use crate::domain::value_objects::{ConfidenceScore, MatchReason};
+use crate::domain::value_objects::{ConfidenceScore, MatchReason, MatchStatus};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, Row};
@@ -111,6 +111,113 @@ impl MatchRepository for PostgresMatchRepository {
             None => Ok(None),
         }
     }
+
+    async fn save(&self, match_entity: &Match) -> Result<(), RepositoryError> {
+        self.save_match(match_entity).await
+    }
+
+    async fn get_by_id(&self, match_id: Uuid) -> Result<Option<Match>, RepositoryError> {
+        self.get_match_by_id(&match_id).await
+    }
+
+    async fn get_by_status(&self, status: MatchStatus) -> Result<Vec<Match>, RepositoryError> {
+        let query = r#"
+            SELECT
+                id, lost_post_id, found_post_id, reporter_id, finder_id,
+                confidence_score, match_reasons, status, created_at, updated_at, expires_at
+            FROM matches
+            WHERE status = $1
+            ORDER BY created_at DESC
+        "#;
+
+        let rows = sqlx::query(query)
+            .bind(&status)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(RepositoryError::from)?;
+
+        let mut matches = Vec::new();
+        for row in rows {
+            match self.row_to_match(row) {
+                Ok(match_entity) => matches.push(match_entity),
+                Err(e) => {
+                    tracing::warn!("Failed to parse match from row: {}", e);
+                    continue;
+                }
+            }
+        }
+
+        Ok(matches)
+    }
+
+    async fn get_by_post_id(&self, post_id: Uuid) -> Result<Vec<Match>, RepositoryError> {
+        let query = r#"
+            SELECT
+                id, lost_post_id, found_post_id, reporter_id, finder_id,
+                confidence_score, match_reasons, status, created_at, updated_at, expires_at
+            FROM matches
+            WHERE lost_post_id = $1 OR found_post_id = $1
+            ORDER BY created_at DESC
+        "#;
+
+        let rows = sqlx::query(query)
+            .bind(&post_id)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(RepositoryError::from)?;
+
+        let mut matches = Vec::new();
+        for row in rows {
+            match self.row_to_match(row) {
+                Ok(match_entity) => matches.push(match_entity),
+                Err(e) => {
+                    tracing::warn!("Failed to parse match from row: {}", e);
+                    continue;
+                }
+            }
+        }
+
+        Ok(matches)
+    }
+
+    async fn list_recent(&self, limit: usize) -> Result<Vec<Match>, RepositoryError> {
+        let query = r#"
+            SELECT
+                id, lost_post_id, found_post_id, reporter_id, finder_id,
+                confidence_score, match_reasons, status, created_at, updated_at, expires_at
+            FROM matches
+            ORDER BY created_at DESC
+            LIMIT $1
+        "#;
+
+        let rows = sqlx::query(query)
+            .bind(limit as i64)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(RepositoryError::from)?;
+
+        let mut matches = Vec::new();
+        for row in rows {
+            match self.row_to_match(row) {
+                Ok(match_entity) => matches.push(match_entity),
+                Err(e) => {
+                    tracing::warn!("Failed to parse match from row: {}", e);
+                    continue;
+                }
+            }
+        }
+
+        Ok(matches)
+    }
+
+    async fn save_claim(&self, claim: &Claim) -> Result<(), RepositoryError> {
+        self.save_claim_impl(claim).await
+    }
+
+    async fn get_claims_for_match(&self, match_id: Uuid) -> Result<Vec<Claim>, RepositoryError> {
+        let id_ref = &match_id;
+        self.get_claims_for_match_impl(id_ref).await
+    }
 }
 
 impl PostgresMatchRepository {
@@ -184,7 +291,7 @@ impl PostgresMatchRepository {
             .bind(&status)
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| format!("Failed to fetch matches by status: {}", e))?;
+            .map_err(RepositoryError::from)?;
 
         let mut matches = Vec::new();
         for row in rows {
@@ -213,7 +320,7 @@ impl PostgresMatchRepository {
         let rows = sqlx::query(query)
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| format!("Failed to fetch expired matches: {}", e))?;
+            .map_err(RepositoryError::from)?;
 
         let mut matches = Vec::new();
         for row in rows {
@@ -229,7 +336,7 @@ impl PostgresMatchRepository {
         Ok(matches)
     }
 
-    pub async fn save_claim(&self, claim: &Claim) -> Result<(), RepositoryError> {
+    pub async fn save_claim_impl(&self, claim: &Claim) -> Result<(), RepositoryError> {
         let query = r#"
             INSERT INTO claims (
                 id, match_id, post_id, claimer_id, reporter_id,
@@ -257,12 +364,12 @@ impl PostgresMatchRepository {
             .bind(&claim.resolved_at())
             .execute(&self.pool)
             .await
-            .map_err(|e| format!("Failed to save claim: {}", e))?;
+            .map_err(RepositoryError::from)?;
 
         Ok(())
     }
 
-    pub async fn get_claims_for_match(&self, match_id: &Uuid) -> Result<Vec<Claim>, RepositoryError> {
+    pub async fn get_claims_for_match_impl(&self, match_id: &Uuid) -> Result<Vec<Claim>, RepositoryError> {
         let query = r#"
             SELECT
                 id, match_id, post_id, claimer_id, reporter_id,
@@ -276,7 +383,7 @@ impl PostgresMatchRepository {
             .bind(match_id)
             .fetch_all(&self.pool)
             .await
-            .map_err(|e| format!("Failed to fetch claims for match: {}", e))?;
+            .map_err(RepositoryError::from)?;
 
         let mut claims = Vec::new();
         for row in rows {
@@ -293,16 +400,16 @@ impl PostgresMatchRepository {
     }
 
     fn row_to_claim(&self, row: sqlx::postgres::PgRow) -> Result<Claim, RepositoryError> {
-        let id: Uuid = row.try_get("id").map_err(|e| format!("Failed to get id: {}", e))?;
-        let match_id: Uuid = row.try_get("match_id").map_err(|e| format!("Failed to get match_id: {}", e))?;
-        let post_id: Uuid = row.try_get("post_id").map_err(|e| format!("Failed to get post_id: {}", e))?;
-        let claimer_id: String = row.try_get("claimer_id").map_err(|e| format!("Failed to get claimer_id: {}", e))?;
-        let reporter_id: String = row.try_get("reporter_id").map_err(|e| format!("Failed to get reporter_id: {}", e))?;
-        let claim_message: Option<String> = row.try_get("claim_message").map_err(|e| format!("Failed to get claim_message: {}", e))?;
-        let status: ClaimStatus = row.try_get("status").map_err(|e| format!("Failed to get status: {}", e))?;
-        let created_at: DateTime<Utc> = row.try_get("created_at").map_err(|e| format!("Failed to get created_at: {}", e))?;
-        let updated_at: DateTime<Utc> = row.try_get("updated_at").map_err(|e| format!("Failed to get updated_at: {}", e))?;
-        let resolved_at: Option<DateTime<Utc>> = row.try_get("resolved_at").map_err(|e| format!("Failed to get resolved_at: {}", e))?;
+        let id: Uuid = row.try_get("id").map_err(|e| RepositoryError::invalid_data("id", e.to_string()))?;
+        let match_id: Uuid = row.try_get("match_id").map_err(|e| RepositoryError::invalid_data("match_id", e.to_string()))?;
+        let post_id: Uuid = row.try_get("post_id").map_err(|e| RepositoryError::invalid_data("post_id", e.to_string()))?;
+        let claimer_id: String = row.try_get("claimer_id").map_err(|e| RepositoryError::invalid_data("claimer_id", e.to_string()))?;
+        let reporter_id: String = row.try_get("reporter_id").map_err(|e| RepositoryError::invalid_data("reporter_id", e.to_string()))?;
+        let claim_message: Option<String> = row.try_get("claim_message").map_err(|e| RepositoryError::invalid_data("claim_message", e.to_string()))?;
+        let status: ClaimStatus = row.try_get("status").map_err(|e| RepositoryError::invalid_data("status", e.to_string()))?;
+        let created_at: DateTime<Utc> = row.try_get("created_at").map_err(|e| RepositoryError::invalid_data("created_at", e.to_string()))?;
+        let updated_at: DateTime<Utc> = row.try_get("updated_at").map_err(|e| RepositoryError::invalid_data("updated_at", e.to_string()))?;
+        let resolved_at: Option<DateTime<Utc>> = row.try_get("resolved_at").map_err(|e| RepositoryError::invalid_data("resolved_at", e.to_string()))?;
 
         let claim = Claim::from_db(
             id,

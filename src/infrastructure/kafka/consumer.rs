@@ -41,7 +41,7 @@ impl KafkaConsumerManager {
     pub async fn start(&mut self) -> Result<()> {
         info!("Starting Kafka consumer manager");
 
-        // Start consumer for posts lifecycle events
+        // Start consumer for posts events
         self.start_posts_lifecycle_consumer().await?;
 
         // Start consumer for media AI enrichment events
@@ -52,25 +52,25 @@ impl KafkaConsumerManager {
     }
 
     async fn start_posts_lifecycle_consumer(&mut self) -> Result<()> {
-        let consumer = self.create_consumer("posts-lifecycle-consumer").await?;
+        let consumer = self.create_consumer("posts-events-consumer").await?;
 
         let mut tpl = TopicPartitionList::new();
-        tpl.add_partition(&self.config.topics.posts_lifecycle, 0);
+        tpl.add_partition(&self.config.topics.posts_events, 0);
 
         consumer
-            .subscribe(&[&self.config.topics.posts_lifecycle])
-            .context("Failed to subscribe to posts lifecycle topic")?;
+            .subscribe(&[&self.config.topics.posts_events])
+            .context("Failed to subscribe to posts events topic")?;
 
         let consumer_arc = Arc::new(consumer);
         self.consumers
-            .insert("posts-lifecycle".to_string(), consumer_arc.clone());
+            .insert("posts-events".to_string(), consumer_arc.clone());
 
         let event_sender = self.event_sender.clone();
         tokio::spawn(async move {
             Self::consume_posts_lifecycle_events(consumer_arc, event_sender).await;
         });
 
-        info!("Started posts lifecycle consumer");
+        info!("Started posts events consumer");
         Ok(())
     }
 

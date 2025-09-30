@@ -4,29 +4,30 @@ use axum::{
     Router,
 };
 
-pub fn create_routes() -> Router<AppState> {
-    Router::new()
-        // Health check
-        .route("/health", get(health_check))
-
-        // Match endpoints
-        .route("/matches", get(get_matches))
-        .route("/matches/:match_id", get(get_match_by_id))
-        .route("/matches/:match_id/confirm", put(confirm_match))
-        .route("/matches/:match_id/reject", put(reject_match))
-
-        // Claim endpoints
-        .route("/matches/:match_id/claim", post(claim_match))
-        .route("/matches/:match_id/claims", get(get_claims_for_match))
-
-        // Statistics
-        .route("/stats", get(get_matching_stats))
-}
-
+/// Create the main API routes with /api/v1 prefix following documented format
 pub fn create_api_routes() -> Router<AppState> {
     Router::new()
-        .nest("/api/v1", create_routes())
-        .route("/", get(health_check)) // Root health check
+        // Root health check
+        .route("/", get(health_check))
+        .route("/health", get(health_check))
+        // Versioned API routes
+        .nest("/api/v1", Router::new()
+            // Match endpoints
+            .route("/matches", get(get_matches))
+            .route("/matches/:match_id", get(get_match_by_id))
+            .route("/matches/:match_id/confirm", put(confirm_match))
+            .route("/matches/:match_id/reject", put(reject_match))
+
+            // Claim endpoints
+            .route("/matches/:match_id/claim", post(claim_match))
+            .route("/matches/:match_id/claims", get(get_claims_for_match))
+
+            // Privacy-protected contact exchange
+            .route("/matches/:match_id/secure-contact", post(secure_contact_exchange))
+
+            // Statistics
+            .route("/stats", get(get_matching_stats))
+        )
 }
 
 #[cfg(test)]

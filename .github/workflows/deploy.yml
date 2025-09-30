@@ -1,8 +1,16 @@
-name: Deploy to GKE
+name: Deploy fn-matcher Service
 
 on:
   push:
-    branches: [ main ]
+    branches:
+      - main          # Production deployment
+      - develop       # Development deployment
+    tags:
+      - 'v*'         # Semantic version releases
+  pull_request:
+    branches:
+      - main
+      - develop
   workflow_dispatch:
     inputs:
       environment:
@@ -12,122 +20,722 @@ on:
         type: choice
         options:
           - dev
-          - staging
-          - production
+          - prod
+      rollback:
+        description: 'Rollback to previous version'
+        required: false
+        default: false
+        type: boolean
 
 env:
-  PROJECT_ID: findly-now
+  RUST_VERSION: '1.82'
+  PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+  GAR_LOCATION: us-central1
+  REPOSITORY: findly-services
+  SERVICE: fn-matcher
   GKE_CLUSTER: findly-cluster
-  GKE_ZONE: us-central1-a
-  DEPLOYMENT_NAME: matcher
-  IMAGE: fn-matcher
+  HELM_VERSION: '3.13.0'
   CARGO_TERM_COLOR: always
-  RUST_BACKTRACE: 1
+  RUSTFLAGS: '-D warnings'
+  SQLX_OFFLINE: true
+
+permissions:
+  contents: read
+  id-token: write  # Required for Workload Identity
 
 jobs:
-  setup-build-publish-deploy:
-    name: Setup, Build, Publish, and Deploy
+  # Build and Test Job
+  test:
+    name: Build and Test
     runs-on: ubuntu-latest
-    environment: ${{ github.event.inputs.environment || 'dev' }}
+    services:
+      postgres:
+        image: postgis/postgis:15-3.3
+        env:
+          POSTGRES_USER: test_user
+          POSTGRES_PASSWORD: test_pass
+          POSTGRES_DB: fn_matcher_test
+          POSTGRES_INITDB_ARGS: '--encoding=UTF8'
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
-    permissions:
-      contents: read
-      id-token: write
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
-    - name: Checkout
-      uses: actions/checkout@v4
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Required for proper git history
 
-    - name: Set Environment
-      run: |
-        if [ "${{ github.event.inputs.environment }}" != "" ]; then
-          echo "ENVIRONMENT=${{ github.event.inputs.environment }}" >> $GITHUB_ENV
-        else
-          echo "ENVIRONMENT=dev" >> $GITHUB_ENV
-        fi
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            cmake \
+            librdkafka-dev \
+            libssl-dev \
+            pkg-config \
+            postgresql-client \
+            postgis
 
-    - name: Install Rust
-      uses: dtolnay/rust-toolchain@stable
-      with:
-        components: rustfmt, clippy
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          components: rustfmt, clippy
 
-    - name: Install system dependencies
-      run: |
-        sudo apt-get update
-        sudo apt-get install -y cmake librdkafka-dev libssl-dev pkg-config
+      - name: Cache Rust dependencies
+        uses: actions/cache@v3
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
 
-    - name: Cache dependencies
-      uses: actions/cache@v3
-      with:
-        path: |
-          ~/.cargo/registry
-          ~/.cargo/git
-          target
-        key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Setup PostGIS database
+        run: |
+          export PGPASSWORD=test_pass
+          psql -h localhost -U test_user -d fn_matcher_test -c "CREATE EXTENSION IF NOT EXISTS postgis;"
+          psql -h localhost -U test_user -d fn_matcher_test -c "CREATE EXTENSION IF NOT EXISTS postgis_topology;"
+          psql -h localhost -U test_user -d fn_matcher_test -c "CREATE EXTENSION IF NOT EXISTS fuzzystrmatch;"
+          psql -h localhost -U test_user -d fn_matcher_test -c "CREATE EXTENSION IF NOT EXISTS postgis_tiger_geocoder;"
+        env:
+          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/fn_matcher_test
 
-    - name: Check formatting
-      run: cargo fmt -- --check
+      - name: Run database migrations
+        run: |
+          cargo install sqlx-cli --no-default-features --features postgres
+          sqlx migrate run
+        env:
+          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/fn_matcher_test
 
-    - name: Run Clippy
-      run: cargo clippy -- -D warnings
+      - name: Check formatting
+        run: cargo fmt -- --check
 
-    - name: Run tests
-      run: cargo test
+      - name: Run clippy linter
+        run: cargo clippy -- -D warnings
 
-    - id: 'auth'
-      name: 'Authenticate to Google Cloud'
-      uses: 'google-github-actions/auth@v1'
-      with:
-        credentials_json: '${{ secrets.GCP_SA_KEY }}'
+      - name: Build binary
+        run: |
+          cargo build --release --locked
+          echo "Binary size: $(du -h target/release/fn-matcher | cut -f1)"
 
-    - name: 'Set up Cloud SDK'
-      uses: 'google-github-actions/setup-gcloud@v1'
+      - name: Run unit tests
+        run: cargo test --lib --locked
+        env:
+          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/fn_matcher_test
+          REDIS_URL: redis://localhost:6379
+          RUST_LOG: debug
 
-    - name: 'Use gcloud CLI'
-      run: 'gcloud info'
+      - name: Run integration tests
+        run: cargo test --test '*' --locked
+        env:
+          DATABASE_URL: postgresql://test_user:test_pass@localhost:5432/fn_matcher_test
+          REDIS_URL: redis://localhost:6379
+          RUST_LOG: debug
 
-    - name: Configure Docker to use gcloud as a credential helper
-      run: |-
-        gcloud --quiet auth configure-docker
+      - name: Check for security vulnerabilities
+        run: |
+          cargo install cargo-audit
+          cargo audit
 
-    - name: Get the GKE credentials so we can deploy to the cluster
-      run: |-
-        gcloud container clusters get-credentials "$GKE_CLUSTER" --zone "$GKE_ZONE"
+      - name: Generate test coverage (optional)
+        if: github.event_name == 'pull_request'
+        run: |
+          cargo install cargo-tarpaulin
+          cargo tarpaulin --out Xml --all-features --workspace --timeout 300
+        continue-on-error: true
 
-    - name: Build the Docker image
-      run: |-
-        docker build --tag "gcr.io/$PROJECT_ID/$IMAGE:$GITHUB_SHA" .
+      - name: Upload coverage to Codecov (optional)
+        if: github.event_name == 'pull_request'
+        uses: codecov/codecov-action@v3
+        with:
+          files: ./cobertura.xml
+          flags: unittests
+          name: codecov-rust
+        continue-on-error: true
 
-    - name: Push the Docker image to Google Container Registry
-      run: |-
-        docker push "gcr.io/$PROJECT_ID/$IMAGE:$GITHUB_SHA"
+  # Build Docker Image
+  build-image:
+    name: Build and Push Docker Image
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
+    outputs:
+      image-tag: ${{ steps.image.outputs.tag }}
+      image-digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
 
-    - name: Set up Kustomize
-      run: |-
-        curl -sfLo kustomize https://github.com/kubernetes-sigs/kustomize/releases/download/v3.1.0/kustomize_3.1.0_linux_amd64
-        chmod u+x ./kustomize
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+        with:
+          driver-opts: network=host
 
-    - name: Deploy to GKE
-      run: |-
-        # Clone infrastructure repository
-        git clone https://github.com/your-org/fn-infra.git
-        cd fn-infra
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+          token_format: 'access_token'
 
-        # Replace the image name in the deployment
-        sed -i "s|gcr.io/PROJECT_ID/fn-matcher:main-latest|gcr.io/$PROJECT_ID/$IMAGE:$GITHUB_SHA|g" k8s/base/matcher-deployment.yaml
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
 
-        # Apply the configurations for the specific environment
-        kubectl apply -f k8s/environments/$ENVIRONMENT/matcher-configmap.yaml
+      - name: Configure Docker for GAR
+        run: |
+          gcloud auth configure-docker ${{ env.GAR_LOCATION }}-docker.pkg.dev
 
-        # Apply the deployment and service
-        kubectl apply -f k8s/base/matcher-deployment.yaml
-        kubectl apply -f k8s/base/matcher-service.yaml
+      - name: Generate image metadata
+        id: image
+        run: |
+          if [[ "${{ github.ref }}" == "refs/tags/"* ]]; then
+            TAG=${GITHUB_REF#refs/tags/}
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            TAG=prod-${GITHUB_SHA::8}
+          elif [[ "${{ github.ref }}" == "refs/heads/develop" ]]; then
+            TAG=dev-${GITHUB_SHA::8}
+          else
+            TAG=pr-${{ github.event.pull_request.number }}-${GITHUB_SHA::8}
+          fi
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "image=${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE }}:${TAG}" >> $GITHUB_OUTPUT
 
-        # Verify the deployment
-        kubectl rollout status deployment/$DEPLOYMENT_NAME -n findly
-        kubectl get services -o wide -n findly
+      - name: Cache Docker layers
+        uses: actions/cache@v3
+        with:
+          path: /tmp/.buildx-cache
+          key: ${{ runner.os }}-buildx-${{ github.sha }}
+          restore-keys: |
+            ${{ runner.os }}-buildx-
 
-    - name: Verify deployment
-      run: |-
-        kubectl get pods -n findly -l app=matcher
-        kubectl get service matcher -n findly
+      - name: Build and push Docker image
+        id: push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ steps.image.outputs.image }}
+            ${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE }}:latest
+          target: production
+          cache-from: type=local,src=/tmp/.buildx-cache
+          cache-to: type=local,dest=/tmp/.buildx-cache-new,mode=max
+          build-args: |
+            RUST_VERSION=${{ env.RUST_VERSION }}
+            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+            GIT_COMMIT=${{ github.sha }}
+            GIT_BRANCH=${{ github.ref_name }}
+
+      - name: Move cache
+        run: |
+          rm -rf /tmp/.buildx-cache
+          mv /tmp/.buildx-cache-new /tmp/.buildx-cache
+
+      - name: Run Trivy vulnerability scanner
+        uses: aquasecurity/trivy-action@master
+        with:
+          image-ref: ${{ steps.image.outputs.image }}
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'CRITICAL,HIGH'
+          timeout: '10m'
+
+      - name: Upload Trivy results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v2
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
+
+  # Database Migration Job
+  migrate-database:
+    name: Run Database Migrations
+    runs-on: ubuntu-latest
+    needs: build-image
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Get GKE credentials
+        run: |
+          gcloud container clusters get-credentials ${{ env.GKE_CLUSTER }} \
+            --region ${{ env.GAR_LOCATION }}
+
+      - name: Determine environment
+        id: env
+        run: |
+          if [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            echo "name=prod" >> $GITHUB_OUTPUT
+            echo "namespace=production" >> $GITHUB_OUTPUT
+          else
+            echo "name=dev" >> $GITHUB_OUTPUT
+            echo "namespace=development" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Run database migrations
+        run: |
+          # Create migration job from template
+          cat <<EOF | kubectl apply -n ${{ steps.env.outputs.namespace }} -f -
+          apiVersion: batch/v1
+          kind: Job
+          metadata:
+            name: fn-matcher-migrate-${{ github.sha }}
+            labels:
+              app: fn-matcher
+              component: migration
+              version: ${{ needs.build-image.outputs.image-tag }}
+          spec:
+            ttlSecondsAfterFinished: 3600
+            backoffLimit: 3
+            template:
+              spec:
+                restartPolicy: Never
+                serviceAccountName: fn-matcher-sa
+                initContainers:
+                - name: wait-for-db
+                  image: busybox:1.36
+                  command: ['sh', '-c', 'until nc -z postgresql.default.svc.cluster.local 5432; do echo "Waiting for database..."; sleep 2; done;']
+                containers:
+                - name: migrate
+                  image: ${{ env.GAR_LOCATION }}-docker.pkg.dev/${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE }}:${{ needs.build-image.outputs.image-tag }}
+                  command: ["/bin/sh", "-c"]
+                  args:
+                    - |
+                      cargo install sqlx-cli --no-default-features --features postgres
+                      sqlx migrate run
+                  env:
+                  - name: DATABASE_URL
+                    valueFrom:
+                      secretKeyRef:
+                        name: fn-matcher-db
+                        key: url
+                  - name: RUST_LOG
+                    value: info
+          EOF
+
+          # Wait for migration to complete
+          kubectl wait --for=condition=complete --timeout=300s \
+            job/fn-matcher-migrate-${{ github.sha }} \
+            -n ${{ steps.env.outputs.namespace }}
+
+          # Check migration status
+          kubectl logs job/fn-matcher-migrate-${{ github.sha }} \
+            -n ${{ steps.env.outputs.namespace }}
+
+  # Deploy to GKE
+  deploy:
+    name: Deploy to GKE
+    runs-on: ubuntu-latest
+    needs: [build-image, migrate-database]
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/develop' || github.event_name == 'workflow_dispatch'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Get GKE credentials
+        run: |
+          gcloud container clusters get-credentials ${{ env.GKE_CLUSTER }} \
+            --region ${{ env.GAR_LOCATION }}
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v3
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Determine deployment environment
+        id: deploy-env
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            ENV_NAME=${{ github.event.inputs.environment }}
+          elif [[ "${{ github.ref }}" == "refs/heads/main" ]]; then
+            ENV_NAME=prod
+          else
+            ENV_NAME=dev
+          fi
+
+          if [[ "${ENV_NAME}" == "prod" ]]; then
+            NAMESPACE=production
+            VALUES_FILE=values.prod.yaml
+            REPLICA_COUNT=5
+          else
+            NAMESPACE=development
+            VALUES_FILE=values.dev.yaml
+            REPLICA_COUNT=3
+          fi
+
+          echo "env=${ENV_NAME}" >> $GITHUB_OUTPUT
+          echo "namespace=${NAMESPACE}" >> $GITHUB_OUTPUT
+          echo "values_file=${VALUES_FILE}" >> $GITHUB_OUTPUT
+          echo "replica_count=${REPLICA_COUNT}" >> $GITHUB_OUTPUT
+
+      - name: Handle rollback
+        if: github.event.inputs.rollback == 'true'
+        run: |
+          echo "Rolling back fn-matcher in ${{ steps.deploy-env.outputs.namespace }}..."
+          helm rollback fn-matcher -n ${{ steps.deploy-env.outputs.namespace }}
+
+          # Wait for rollback to complete
+          kubectl rollout status deployment/fn-matcher \
+            -n ${{ steps.deploy-env.outputs.namespace }} \
+            --timeout=600s
+
+          # Verify health after rollback
+          sleep 30
+          kubectl exec -it deployment/fn-matcher \
+            -n ${{ steps.deploy-env.outputs.namespace }} \
+            -- curl -f http://localhost:3000/health || exit 1
+
+          echo "Rollback completed successfully"
+          exit 0
+
+      - name: Prepare Helm values
+        if: github.event.inputs.rollback != 'true'
+        run: |
+          # Create values override file
+          cat <<EOF > /tmp/values-override.yaml
+          image:
+            tag: ${{ needs.build-image.outputs.image-tag }}
+            registry: ${{ env.GAR_LOCATION }}-docker.pkg.dev
+            repository: ${{ env.PROJECT_ID }}/${{ env.REPOSITORY }}/${{ env.SERVICE }}
+
+          replicaCount: ${{ steps.deploy-env.outputs.replica_count }}
+
+          environment: ${{ steps.deploy-env.outputs.env }}
+
+          config:
+            app:
+              logLevel: ${{ steps.deploy-env.outputs.env == 'prod' && 'info' || 'debug' }}
+              enableProfiling: ${{ steps.deploy-env.outputs.env == 'dev' && 'true' || 'false' }}
+
+          autoscaling:
+            enabled: true
+            minReplicas: ${{ steps.deploy-env.outputs.env == 'prod' && '5' || '3' }}
+            maxReplicas: ${{ steps.deploy-env.outputs.env == 'prod' && '20' || '10' }}
+
+          resources:
+            limits:
+              cpu: ${{ steps.deploy-env.outputs.env == 'prod' && '2000m' || '1000m' }}
+              memory: ${{ steps.deploy-env.outputs.env == 'prod' && '4Gi' || '2Gi' }}
+            requests:
+              cpu: ${{ steps.deploy-env.outputs.env == 'prod' && '1000m' || '500m' }}
+              memory: ${{ steps.deploy-env.outputs.env == 'prod' && '2Gi' || '1Gi' }}
+
+          externalSecrets:
+            projectId: ${{ env.PROJECT_ID }}
+          EOF
+
+      - name: Deploy with Helm
+        if: github.event.inputs.rollback != 'true'
+        run: |
+          # Add deployment annotations
+          DEPLOY_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          helm upgrade --install fn-matcher ../fn-infra/helm/fn-matcher \
+            --namespace ${{ steps.deploy-env.outputs.namespace }} \
+            --create-namespace \
+            --values ../fn-infra/helm/fn-matcher/${{ steps.deploy-env.outputs.values_file }} \
+            --values /tmp/values-override.yaml \
+            --set-string podAnnotations."deployment\.timestamp"="${DEPLOY_TIME}" \
+            --set-string podAnnotations."deployed\.by"="${{ github.actor }}" \
+            --set-string podAnnotations."git\.commit"="${{ github.sha }}" \
+            --set-string podAnnotations."git\.branch"="${{ github.ref_name }}" \
+            --timeout 10m \
+            --wait \
+            --atomic \
+            --cleanup-on-fail
+
+      - name: Verify deployment health
+        if: github.event.inputs.rollback != 'true'
+        run: |
+          # Wait for deployment to be ready
+          kubectl rollout status deployment/fn-matcher \
+            -n ${{ steps.deploy-env.outputs.namespace }} \
+            --timeout=600s
+
+          # Check pod status
+          kubectl get pods -n ${{ steps.deploy-env.outputs.namespace }} \
+            -l app.kubernetes.io/name=fn-matcher \
+            -o wide
+
+          # Verify service health
+          POD_NAME=$(kubectl get pods -n ${{ steps.deploy-env.outputs.namespace }} \
+            -l app.kubernetes.io/name=fn-matcher \
+            -o jsonpath="{.items[0].metadata.name}")
+
+          # Wait for service to be ready
+          sleep 30
+
+          # Check health endpoint
+          kubectl exec -it ${POD_NAME} \
+            -n ${{ steps.deploy-env.outputs.namespace }} \
+            -- curl -f http://localhost:3000/health || exit 1
+
+          # Check metrics endpoint
+          kubectl exec -it ${POD_NAME} \
+            -n ${{ steps.deploy-env.outputs.namespace }} \
+            -- curl -f http://localhost:3000/metrics || exit 1
+
+          echo "Deployment verification successful"
+
+      - name: Run smoke tests
+        if: github.event.inputs.rollback != 'true'
+        run: |
+          # Get service endpoint
+          SERVICE_IP=$(kubectl get service fn-matcher \
+            -n ${{ steps.deploy-env.outputs.namespace }} \
+            -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+
+          if [[ -z "$SERVICE_IP" ]]; then
+            SERVICE_IP="localhost"
+            kubectl port-forward service/fn-matcher 8003:3000 \
+              -n ${{ steps.deploy-env.outputs.namespace }} &
+            sleep 5
+          fi
+
+          # Test health endpoint
+          curl -f http://${SERVICE_IP}:3000/health || exit 1
+
+          # Test API endpoints (basic smoke tests)
+          curl -f http://${SERVICE_IP}:3000/api/v1/matches/health || exit 1
+
+          echo "Smoke tests passed"
+
+      - name: Update deployment status
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const environment = '${{ steps.deploy-env.outputs.env }}';
+            const namespace = '${{ steps.deploy-env.outputs.namespace }}';
+            const imageTag = '${{ needs.build-image.outputs.image-tag }}';
+            const status = '${{ job.status }}';
+
+            const message = status === 'success'
+              ? `✅ Successfully deployed fn-matcher ${imageTag} to ${environment}`
+              : `❌ Failed to deploy fn-matcher to ${environment}`;
+
+            await github.rest.repos.createCommitStatus({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              sha: context.sha,
+              state: status === 'success' ? 'success' : 'failure',
+              target_url: `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`,
+              description: message,
+              context: `deploy/${environment}`
+            });
+
+  # Performance Testing (Optional)
+  performance-test:
+    name: Performance Testing
+    runs-on: ubuntu-latest
+    needs: deploy
+    if: github.ref == 'refs/heads/develop'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+
+      - name: Get GKE credentials
+        run: |
+          gcloud container clusters get-credentials ${{ env.GKE_CLUSTER }} \
+            --region ${{ env.GAR_LOCATION }}
+
+      - name: Run performance tests
+        run: |
+          # Install k6 for load testing
+          sudo apt-key adv --keyserver hkp://keyserver.ubuntu.com:80 --recv-keys C5AD17C747E3415A3642D57D77C6C491D6AC1D69
+          echo "deb https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install k6
+
+          # Get service endpoint
+          SERVICE_IP=$(kubectl get service fn-matcher \
+            -n development \
+            -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
+
+          # Create k6 test script
+          cat <<'EOF' > /tmp/performance-test.js
+          import http from 'k6/http';
+          import { check, sleep } from 'k6';
+          import { Rate } from 'k6/metrics';
+
+          const errorRate = new Rate('errors');
+
+          export const options = {
+            stages: [
+              { duration: '2m', target: 50 },  // Ramp up
+              { duration: '5m', target: 50 },  // Stay at 50 users
+              { duration: '2m', target: 100 }, // Ramp to 100 users
+              { duration: '5m', target: 100 }, // Stay at 100 users
+              { duration: '2m', target: 0 },   // Ramp down
+            ],
+            thresholds: {
+              http_req_duration: ['p(95)<500', 'p(99)<1000'], // Match <500ms requirement
+              errors: ['rate<0.05'], // Error rate under 5%
+            },
+          };
+
+          export default function () {
+            const baseUrl = `http://${__ENV.SERVICE_IP}:3000`;
+
+            // Test match creation endpoint
+            const payload = JSON.stringify({
+              post_id: 'test-post-' + Math.random(),
+              location: {
+                lat: 37.7749 + (Math.random() - 0.5) * 0.1,
+                lng: -122.4194 + (Math.random() - 0.5) * 0.1,
+              },
+              category: 'electronics',
+              description: 'Test item for matching',
+            });
+
+            const params = {
+              headers: { 'Content-Type': 'application/json' },
+              timeout: '5s',
+            };
+
+            const response = http.post(`${baseUrl}/api/v1/matches`, payload, params);
+
+            const result = check(response, {
+              'status is 200': (r) => r.status === 200,
+              'response time < 500ms': (r) => r.timings.duration < 500,
+              'has match results': (r) => {
+                const body = JSON.parse(r.body);
+                return body && body.matches !== undefined;
+              },
+            });
+
+            errorRate.add(!result);
+
+            sleep(1);
+          }
+          EOF
+
+          # Run performance test
+          k6 run --env SERVICE_IP=${SERVICE_IP} /tmp/performance-test.js || true
+
+          echo "Performance testing completed"
+
+  # Notification
+  notify:
+    name: Send Notifications
+    runs-on: ubuntu-latest
+    needs: [test, build-image, migrate-database, deploy]
+    if: always()
+    steps:
+      - name: Determine status
+        id: status
+        run: |
+          if [[ "${{ needs.deploy.result }}" == "success" ]]; then
+            echo "message=✅ fn-matcher deployed successfully" >> $GITHUB_OUTPUT
+            echo "color=good" >> $GITHUB_OUTPUT
+          elif [[ "${{ needs.deploy.result }}" == "skipped" ]]; then
+            echo "message=⏭️ fn-matcher deployment skipped" >> $GITHUB_OUTPUT
+            echo "color=warning" >> $GITHUB_OUTPUT
+          else
+            echo "message=❌ fn-matcher deployment failed" >> $GITHUB_OUTPUT
+            echo "color=danger" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Send Slack notification
+        if: vars.SLACK_WEBHOOK_URL != ''
+        uses: slackapi/slack-github-action@v1.24.0
+        with:
+          payload: |
+            {
+              "text": "${{ steps.status.outputs.message }}",
+              "attachments": [
+                {
+                  "color": "${{ steps.status.outputs.color }}",
+                  "fields": [
+                    {
+                      "title": "Service",
+                      "value": "fn-matcher",
+                      "short": true
+                    },
+                    {
+                      "title": "Environment",
+                      "value": "${{ github.ref == 'refs/heads/main' && 'Production' || 'Development' }}",
+                      "short": true
+                    },
+                    {
+                      "title": "Version",
+                      "value": "${{ needs.build-image.outputs.image-tag }}",
+                      "short": true
+                    },
+                    {
+                      "title": "Actor",
+                      "value": "${{ github.actor }}",
+                      "short": true
+                    },
+                    {
+                      "title": "Commit",
+                      "value": "<${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}|${{ github.sha }}>",
+                      "short": false
+                    },
+                    {
+                      "title": "Workflow",
+                      "value": "<${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Details>",
+                      "short": false
+                    }
+                  ]
+                }
+              ]
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ vars.SLACK_WEBHOOK_URL }}

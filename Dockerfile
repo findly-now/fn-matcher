@@ -1,5 +1,5 @@
 # Multi-stage build for fn-matcher service
-FROM rust:1.80-bullseye as builder
+FROM rust:1.82-bullseye as builder
 
 # Install dependencies for Kafka and PostgreSQL
 RUN apt-get update && apt-get install -y \
@@ -64,7 +64,7 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
 CMD ["./fn-matcher"]
 
 # Development stage
-FROM rust:1.80-bullseye AS development
+FROM rust:1.82-bullseye AS development
 
 # Install development dependencies
 RUN apt-get update && apt-get install -y \
@@ -86,18 +86,24 @@ RUN groupadd -r app && useradd -r -g app app
 # Create app directory
 WORKDIR /app
 
+# Create cargo cache directory for app user
+RUN mkdir -p /home/app/.cargo && chown -R app:app /home/app/.cargo
+
 # Change ownership
 RUN chown -R app:app /app
+
+# Set cargo home for app user
+ENV CARGO_HOME=/home/app/.cargo
 
 # Copy Cargo files (Cargo.lock may not exist)
 COPY --chown=app:app Cargo.toml ./
 COPY --chown=app:app Cargo.loc[k] ./
 
-# Install cargo-watch for hot reload (as root)
-RUN cargo install cargo-watch --locked
-
 # Switch to app user
 USER app
+
+# Install cargo-watch for hot reload (as app user)
+RUN cargo install cargo-watch
 
 # Copy source code (this will be mounted as volume in development)
 COPY --chown=app:app . .

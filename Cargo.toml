@@ -50,6 +50,22 @@ reqwest = { version = "0.12", features = ["json"] }
 # Validation
 validator = { version = "0.18", features = ["derive"] }
 
+# Random number generation (for ID generation, etc)
+rand = "0.8"
+
+# Pin crypto dependencies to avoid edition2024 requirements
+base64ct = "=1.6.0"
+const-oid = "=0.9.6"
+
+# Pin additional crypto dependencies that may transitively require edition2024
+der = "=0.7.9"
+spki = "=0.7.3"
+pkcs8 = "=0.10.2"
+pkcs1 = "=0.7.5"
+rsa = "=0.9.6"
+sha2 = "=0.10.8"
+digest = "=0.10.7"
+
 [dev-dependencies]
 testcontainers = "0.15"
 tokio-test = "0.4"

@@ -1,6 +1,6 @@
 use crate::application::anti_corruption::EventTranslator;
 use crate::application::event_handlers::PostCreatedHandler;
-use crate::domain::services::{MatchingEngine, PostRepository, MatchRepository, PostMetadata};
+use crate::domain::services::{MatchingEngine, PostRepository, MatchRepository, PostMetadata, MatchAction};
 use crate::infrastructure::kafka::events::PostEnhancedEvent;
 use crate::infrastructure::kafka::producer::KafkaEventProducer;
 use anyhow::Result;
@@ -103,16 +103,16 @@ impl PostEnhancedHandler {
             )
             .await
         {
-            Ok(matches) => {
+            Ok(matches_with_actions) => {
                 info!(
                     "Found {} enhanced matches for post {} (AI confidence: {:.2})",
-                    matches.len(),
+                    matches_with_actions.len(),
                     post_metadata.id,
                     event.data.ai_confidence
                 );
 
-                // Save matches and publish events
-                for mut match_entity in matches {
+                // Process enhanced matches with quality evaluation
+                for (match_entity, action) in matches_with_actions {
                     // Check if this match already exists to avoid duplicates
                     if let Ok(existing_matches) = self
                         .match_repository
@@ -124,11 +124,19 @@ impl PostEnhancedHandler {
                                 && existing.found_post_id() == match_entity.found_post_id()
                         }) {
                             debug!(
-                                "Match already exists for posts {} and {}, skipping",
+                                "Enhanced match already exists for posts {} and {}, potentially updating if better",
                                 match_entity.lost_post_id(), match_entity.found_post_id()
                             );
+                            // Could implement match quality comparison and update if enhanced match is better
                             continue;
                         }
+                    }
+
+                    // Only process matches that should be stored
+                    if !action.should_store {
+                        debug!("Skipping enhanced match {} with confidence {:.2} - below storage threshold",
+                              match_entity.id(), match_entity.confidence_score().value());
+                        continue;
                     }
 
                     // Save the enhanced match
@@ -137,19 +145,29 @@ impl PostEnhancedHandler {
                         continue;
                     }
 
-                    // Publish PostMatched event
-                    if let Err(e) = self.event_producer.publish_match_detected(&match_entity).await {
-                        error!(
-                            "Failed to publish PostMatched event for enhanced match {}: {}",
-                            match_entity.id(), e
-                        );
-                        // Don't fail the entire operation if event publishing fails
+                    // Publish events based on enhanced match quality
+                    if action.should_notify {
+                        // High confidence enhanced match - publish urgent notification
+                        if let Err(e) = self.event_producer.publish_urgent_match_detected(&match_entity).await {
+                            error!("Failed to publish urgent PostMatched event for enhanced match {}: {}", match_entity.id(), e);
+                        }
+                        info!("High confidence enhanced match {} detected - urgent notification sent", match_entity.id());
+                    } else if action.should_surface {
+                        // Medium confidence enhanced match - publish standard notification
+                        if let Err(e) = self.event_producer.publish_match_detected(&match_entity).await {
+                            error!("Failed to publish PostMatched event for enhanced match {}: {}", match_entity.id(), e);
+                        }
+                        info!("Medium confidence enhanced match {} detected - standard notification sent", match_entity.id());
+                    } else {
+                        // Low confidence enhanced match - just store, no notification
+                        debug!("Low confidence enhanced match {} stored without notification", match_entity.id());
                     }
 
                     info!(
-                        "Successfully processed enhanced match {} with confidence {:.2}",
+                        "Successfully processed enhanced match {} with confidence {:.2} and quality {:?}",
                         match_entity.id(),
-                        match_entity.confidence_score().value()
+                        match_entity.confidence_score().value(),
+                        action.quality
                     );
                 }
             }

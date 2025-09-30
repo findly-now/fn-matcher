@@ -1,22 +1,22 @@
-# Findly Now fn-matcher Service Makefile
+# fn-matcher (Rust + Axum + PostgreSQL + Kafka)
 
 .PHONY: help run dev build test docker-up docker-down migrate fmt lint check tidy e2e-test
 
 # Default target
 help:
 	@echo "fn-matcher service commands:"
-	@echo "  run                    Start the matcher service"
-	@echo "  dev                    Start with cargo watch for live reload"
-	@echo "  build                  Build the service binary"
-	@echo "  test                   Run all tests"
+	@echo "  run                    Start matcher service"
+	@echo "  dev                    Start with cargo watch (live reload)"
+	@echo "  build                  Build release binary"
+	@echo "  test                   Run all E2E tests"
 	@echo "  docker-up              Start local development environment"
 	@echo "  docker-down            Stop local development environment"
 	@echo "  migrate                Run database migrations"
-	@echo "  fmt                    Format code"
+	@echo "  fmt                    Format code with rustfmt"
 	@echo "  lint                   Run clippy linter"
 	@echo "  check                  Type checking"
 	@echo "  tidy                   Clean up dependencies"
-	@echo "  e2e-test               Run complete E2E test suite"
+	@echo "  e2e-test               Complete E2E test suite"
 
 # Development
 run:

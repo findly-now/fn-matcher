@@ -118,6 +118,12 @@ impl From<uuid::Error> for RepositoryError {
     }
 }
 
+impl From<String> for RepositoryError {
+    fn from(error: String) -> Self {
+        Self::Internal { message: error }
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum DomainError {
     #[error("Repository error: {0}")]

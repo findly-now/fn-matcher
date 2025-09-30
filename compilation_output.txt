@@ -1,0 +1,573 @@
+    Checking fn-matcher v0.1.0 (/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher)
+warning: unused import: `MatchError`
+ --> src/application/commands/detect_matches.rs:1:38
+  |
+1 | use crate::domain::entities::{Match, MatchError};
+  |                                      ^^^^^^^^^^
+  |
+  = note: `#[warn(unused_imports)]` on by default
+
+warning: unused import: `ClaimError`
+ --> src/application/commands/claim_item.rs:1:38
+  |
+1 | use crate::domain::entities::{Claim, ClaimError};
+  |                                      ^^^^^^^^^^
+
+warning: unused import: `MatchAction`
+ --> src/application/event_handlers/post_created_handler.rs:2:94
+  |
+2 | use crate::domain::services::{MatchingEngine, PostRepository, MatchRepository, PostMetadata, MatchAction};
+  |                                                                                              ^^^^^^^^^^^
+
+warning: unused import: `MatchAction`
+ --> src/application/event_handlers/post_enhanced_handler.rs:3:94
+  |
+3 | use crate::domain::services::{MatchingEngine, PostRepository, MatchRepository, PostMetadata, MatchAction};
+  |                                                                                              ^^^^^^^^^^^
+
+warning: unused import: `uuid::Uuid`
+ --> src/application/event_handlers/post_enhanced_handler.rs:9:5
+  |
+9 | use uuid::Uuid;
+  |     ^^^^^^^^^^
+
+warning: unused import: `uuid::Uuid`
+ --> src/application/queries/get_matches.rs:6:5
+  |
+6 | use uuid::Uuid;
+  |     ^^^^^^^^^^
+
+warning: unused import: `Claim`
+ --> src/domain/services/privacy_service.rs:4:38
+  |
+4 | use crate::domain::entities::{Match, Claim};
+  |                                      ^^^^^
+
+warning: unused import: `ContactMethod`
+ --> src/infrastructure/api/documented_handlers.rs:6:111
+  |
+6 | use crate::domain::services::{MatchRepository, MatchQualityEvaluator, PrivacyService, ContactExchangeRequest, ContactMethod};
+  |                                                                                                               ^^^^^^^^^^^^^
+
+warning: unused import: `http::StatusCode`
+  --> src/infrastructure/api/documented_handlers.rs:11:5
+   |
+11 |     http::StatusCode,
+   |     ^^^^^^^^^^^^^^^^
+
+warning: unused import: `BoundingBox`
+ --> src/infrastructure/repositories/postgres/post_repository.rs:2:77
+  |
+2 | use crate::domain::services::{PostRepository, PostMetadata, DetectedObject, BoundingBox};
+  |                                                                             ^^^^^^^^^^^
+
+warning: unused import: `axum::Router`
+ --> src/lib.rs:6:5
+  |
+6 | use axum::Router;
+  |     ^^^^^^^^^^^^
+
+warning: unused variable: `command`
+  --> src/application/commands/detect_matches.rs:27:32
+   |
+27 |     pub async fn handle(&self, command: DetectMatchesCommand) -> Result<Vec<Match>, DomainError> {
+   |                                ^^^^^^^ help: if this is intentional, prefix it with an underscore: `_command`
+   |
+   = note: `#[warn(unused_variables)]` on by default
+
+warning: unused variable: `completion_notes`
+   --> src/domain/services/privacy_service.rs:250:9
+    |
+250 |         completion_notes: Option<String>,
+    |         ^^^^^^^^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_completion_notes`
+
+warning: unused variable: `page_size`
+  --> src/infrastructure/api/handlers.rs:38:9
+   |
+38 |     let page_size = params.page_size.unwrap_or(20);
+   |         ^^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_page_size`
+
+error[E0599]: no method named `confirmed_at` found for reference `&match_entity::Match` in the current scope
+   --> src/infrastructure/api/documented_handlers.rs:241:36
+    |
+241 |         confirmed_at: match_entity.confirmed_at(),
+    |                                    ^^^^^^^^^^^^
+    |
+help: there is a method `confirm` with a similar name, but with different arguments
+   --> src/domain/entities/match_entity.rs:121:5
+    |
+121 |     pub fn confirm(&mut self, confirmed_by: String) -> Result<(), MatchError> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0599]: no method named `confirmed_by` found for reference `&match_entity::Match` in the current scope
+   --> src/infrastructure/api/documented_handlers.rs:242:36
+    |
+242 |         confirmed_by: match_entity.confirmed_by().map(|s| s.to_string()),
+    |                                    ^^^^^^^^^^^^
+    |
+help: there is a method `confirm` with a similar name, but with different arguments
+   --> src/domain/entities/match_entity.rs:121:5
+    |
+121 |     pub fn confirm(&mut self, confirmed_by: String) -> Result<(), MatchError> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0277]: `?` couldn't convert the error to `std::string::String`
+   --> src/infrastructure/api/documented_handlers.rs:326:15
+    |
+323 |       let mut match_entity = state
+    |  ____________________________-
+324 | |         .match_repository
+325 | |         .get_match_by_id(&match_id)
+326 | |         .await?
+    | |              -^ the trait `From<RepositoryError>` is not implemented for `std::string::String`
+    | |______________|
+    |                this can't be annotated with `?` because it has type `Result<_, RepositoryError>`
+    |
+note: `RepositoryError` needs to implement `Into<std::string::String>`
+   --> src/domain/errors.rs:5:1
+    |
+  5 | pub enum RepositoryError {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+    = help: the following other types implement trait `From<T>`:
+              `std::string::String` implements `From<&mut str>`
+              `std::string::String` implements `From<&std::string::String>`
+              `std::string::String` implements `From<&str>`
+              `std::string::String` implements `From<Box<str>>`
+              `std::string::String` implements `From<Cow<'_, str>>`
+              `std::string::String` implements `From<PgCiText>`
+              `std::string::String` implements `From<Uuid>`
+              `std::string::String` implements `From<char>`
+              `std::string::String` implements `From<url::Url>`
+
+error[E0277]: `?` couldn't convert the error to `std::string::String`
+   --> src/infrastructure/api/documented_handlers.rs:335:59
+    |
+335 |     state.match_repository.save_match(&match_entity).await?;
+    |     ------------------------------------------------------^ the trait `From<RepositoryError>` is not implemented for `std::string::String`
+    |     |
+    |     this can't be annotated with `?` because it has type `Result<_, RepositoryError>`
+    |
+note: `RepositoryError` needs to implement `Into<std::string::String>`
+   --> src/domain/errors.rs:5:1
+    |
+  5 | pub enum RepositoryError {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+    = help: the following other types implement trait `From<T>`:
+              `std::string::String` implements `From<&mut str>`
+              `std::string::String` implements `From<&std::string::String>`
+              `std::string::String` implements `From<&str>`
+              `std::string::String` implements `From<Box<str>>`
+              `std::string::String` implements `From<Cow<'_, str>>`
+              `std::string::String` implements `From<PgCiText>`
+              `std::string::String` implements `From<Uuid>`
+              `std::string::String` implements `From<char>`
+              `std::string::String` implements `From<url::Url>`
+
+error[E0277]: `?` couldn't convert the error to `std::string::String`
+   --> src/infrastructure/api/documented_handlers.rs:393:15
+    |
+390 |       let mut match_entity = state
+    |  ____________________________-
+391 | |         .match_repository
+392 | |         .get_match_by_id(&match_id)
+393 | |         .await?
+    | |              -^ the trait `From<RepositoryError>` is not implemented for `std::string::String`
+    | |______________|
+    |                this can't be annotated with `?` because it has type `Result<_, RepositoryError>`
+    |
+note: `RepositoryError` needs to implement `Into<std::string::String>`
+   --> src/domain/errors.rs:5:1
+    |
+  5 | pub enum RepositoryError {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+    = help: the following other types implement trait `From<T>`:
+              `std::string::String` implements `From<&mut str>`
+              `std::string::String` implements `From<&std::string::String>`
+              `std::string::String` implements `From<&str>`
+              `std::string::String` implements `From<Box<str>>`
+              `std::string::String` implements `From<Cow<'_, str>>`
+              `std::string::String` implements `From<PgCiText>`
+              `std::string::String` implements `From<Uuid>`
+              `std::string::String` implements `From<char>`
+              `std::string::String` implements `From<url::Url>`
+
+error[E0277]: `?` couldn't convert the error to `std::string::String`
+   --> src/infrastructure/api/documented_handlers.rs:402:59
+    |
+402 |     state.match_repository.save_match(&match_entity).await?;
+    |     ------------------------------------------------------^ the trait `From<RepositoryError>` is not implemented for `std::string::String`
+    |     |
+    |     this can't be annotated with `?` because it has type `Result<_, RepositoryError>`
+    |
+note: `RepositoryError` needs to implement `Into<std::string::String>`
+   --> src/domain/errors.rs:5:1
+    |
+  5 | pub enum RepositoryError {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+    = help: the following other types implement trait `From<T>`:
+              `std::string::String` implements `From<&mut str>`
+              `std::string::String` implements `From<&std::string::String>`
+              `std::string::String` implements `From<&str>`
+              `std::string::String` implements `From<Box<str>>`
+              `std::string::String` implements `From<Cow<'_, str>>`
+              `std::string::String` implements `From<PgCiText>`
+              `std::string::String` implements `From<Uuid>`
+              `std::string::String` implements `From<char>`
+              `std::string::String` implements `From<url::Url>`
+
+error[E0277]: `?` couldn't convert the error to `std::string::String`
+   --> src/infrastructure/api/documented_handlers.rs:456:15
+    |
+453 |       let match_entity = state
+    |  ________________________-
+454 | |         .match_repository
+455 | |         .get_match_by_id(&match_id)
+456 | |         .await?
+    | |              -^ the trait `From<RepositoryError>` is not implemented for `std::string::String`
+    | |______________|
+    |                this can't be annotated with `?` because it has type `Result<_, RepositoryError>`
+    |
+note: `RepositoryError` needs to implement `Into<std::string::String>`
+   --> src/domain/errors.rs:5:1
+    |
+  5 | pub enum RepositoryError {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+    = help: the following other types implement trait `From<T>`:
+              `std::string::String` implements `From<&mut str>`
+              `std::string::String` implements `From<&std::string::String>`
+              `std::string::String` implements `From<&str>`
+              `std::string::String` implements `From<Box<str>>`
+              `std::string::String` implements `From<Cow<'_, str>>`
+              `std::string::String` implements `From<PgCiText>`
+              `std::string::String` implements `From<Uuid>`
+              `std::string::String` implements `From<char>`
+              `std::string::String` implements `From<url::Url>`
+
+error[E0308]: mismatched types
+   --> src/infrastructure/api/documented_handlers.rs:472:39
+    |
+472 |     state.match_repository.save_claim(&claim).await?;
+    |                            ---------- ^^^^^^ expected `&Claim`, found `&Result<Claim, ClaimError>`
+    |                            |
+    |                            arguments to this method are incorrect
+    |
+    = note: expected reference `&claim::Claim`
+               found reference `&Result<claim::Claim, claim::ClaimError>`
+note: method defined here
+   --> src/domain/services/matching_engine.rs:85:14
+    |
+ 85 |     async fn save_claim(&self, claim: &crate::domain::entities::Claim) -> Result<(), RepositoryError>;
+    |              ^^^^^^^^^^        -----
+
+error[E0277]: `?` couldn't convert the error to `std::string::String`
+   --> src/infrastructure/api/documented_handlers.rs:472:52
+    |
+472 |     state.match_repository.save_claim(&claim).await?;
+    |     -----------------------------------------------^ the trait `From<RepositoryError>` is not implemented for `std::string::String`
+    |     |
+    |     this can't be annotated with `?` because it has type `Result<_, RepositoryError>`
+    |
+note: `RepositoryError` needs to implement `Into<std::string::String>`
+   --> src/domain/errors.rs:5:1
+    |
+  5 | pub enum RepositoryError {
+    | ^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: the question mark operation (`?`) implicitly performs a conversion on the error value using the `From` trait
+    = help: the following other types implement trait `From<T>`:
+              `std::string::String` implements `From<&mut str>`
+              `std::string::String` implements `From<&std::string::String>`
+              `std::string::String` implements `From<&str>`
+              `std::string::String` implements `From<Box<str>>`
+              `std::string::String` implements `From<Cow<'_, str>>`
+              `std::string::String` implements `From<PgCiText>`
+              `std::string::String` implements `From<Uuid>`
+              `std::string::String` implements `From<char>`
+              `std::string::String` implements `From<url::Url>`
+
+error[E0599]: no method named `id` found for enum `Result` in the current scope
+   --> src/infrastructure/api/documented_handlers.rs:481:45
+    |
+481 |         claim_id: format!("claim-{}", claim.id().to_string()[..8]),
+    |                                             ^^ method not found in `Result<claim::Claim, claim::ClaimError>`
+    |
+note: the method `id` exists on the type `claim::Claim`
+   --> src/domain/entities/claim.rs:230:5
+    |
+230 |     pub fn id(&self) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^
+help: use the `?` operator to extract the `claim::Claim` value, propagating a `Result::Err` value to the caller
+    |
+481 |         claim_id: format!("claim-{}", claim?.id().to_string()[..8]),
+    |                                            +
+
+error[E0277]: the size for values of type `str` cannot be known at compilation time
+   --> src/infrastructure/api/documented_handlers.rs:505:45
+    |
+505 |                     id: format!("claim-{}", claim.id().to_string()[..8]),
+    |                                        --   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ doesn't have a size known at compile-time
+    |                                        |
+    |                                        required by this formatting parameter
+    |
+    = help: the trait `Sized` is not implemented for `str`
+    = note: this error originates in the macro `$crate::__export::format_args` which comes from the expansion of the macro `format` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error[E0308]: mismatched types
+   --> src/infrastructure/api/documented_handlers.rs:513:28
+    |
+513 |                     notes: claim.claim_message().clone(),
+    |                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Option<String>`, found `Option<&str>`
+    |
+    = note: expected enum `std::option::Option<std::string::String>`
+               found enum `std::option::Option<&str>`
+
+error[E0599]: the method `concat` exists for array `[&Vec<match_entity::Match>; 4]`, but its trait bounds were not satisfied
+   --> src/infrastructure/api/documented_handlers.rs:568:99
+    |
+568 |     let all_matches = [&pending_matches, &confirmed_matches, &rejected_matches, &expired_matches].concat();
+    |                                                                                                   ^^^^^^ method cannot be called on `[&Vec<match_entity::Match>; 4]` due to unsatisfied trait bounds
+    |
+    = note: the following trait bounds were not satisfied:
+            `[&Vec<match_entity::Match>]: Concat<_>`
+
+error[E0277]: the size for values of type `str` cannot be known at compilation time
+   --> src/infrastructure/api/documented_handlers.rs:727:45
+    |
+727 |         exchange_id: format!("exchange-{}", session.id.to_string()[..8]),
+    |                                        --   ^^^^^^^^^^^^^^^^^^^^^^^^^^^ doesn't have a size known at compile-time
+    |                                        |
+    |                                        required by this formatting parameter
+    |
+    = help: the trait `Sized` is not implemented for `str`
+    = note: this error originates in the macro `$crate::__export::format_args` which comes from the expansion of the macro `format` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+warning: unused variable: `consumer`
+   --> src/infrastructure/kafka/consumer.rs:249:20
+    |
+249 |         for (name, consumer) in &self.consumers {
+    |                    ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_consumer`
+
+error[E0716]: temporary value dropped while borrowed
+   --> src/infrastructure/kafka/producer.rs:147:19
+    |
+147 |             .key(&Uuid::new_v4().to_string()); // Use random UUID as key for even distribution
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^ - temporary value is freed at the end of this statement
+    |                   |
+    |                   creates a temporary value which is freed while still in use
+148 |
+149 |         match self.producer.send(record, Duration::from_secs(5)).await {
+    |                                  ------ borrow later used here
+    |
+    = note: consider using a `let` binding to create a longer lived value
+
+warning: variable does not need to be mutable
+   --> src/infrastructure/kafka/producer.rs:199:13
+    |
+199 |         let mut event = PostMatchedEvent {
+    |             ----^^^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` on by default
+
+error[E0308]: mismatched types
+   --> src/infrastructure/kafka/producer.rs:236:13
+    |
+232 |         self.publish_post_claimed(
+    |              -------------------- arguments to this method are incorrect
+...
+236 |             claim.claim_message().clone(),
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ expected `Option<String>`, found `Option<&str>`
+    |
+    = note: expected enum `std::option::Option<std::string::String>`
+               found enum `std::option::Option<&str>`
+note: method defined here
+   --> src/infrastructure/kafka/producer.rs:77:18
+    |
+ 77 |     pub async fn publish_post_claimed(
+    |                  ^^^^^^^^^^^^^^^^^^^^
+...
+ 82 |         claim_message: Option<String>,
+    |         -----------------------------
+
+warning: variable does not need to be mutable
+  --> src/lib.rs:54:9
+   |
+54 |     let mut post_created_handler = PostCreatedHandler::new(
+   |         ----^^^^^^^^^^^^^^^^^^^^
+   |         |
+   |         help: remove this `mut`
+
+error[E0592]: duplicate definitions with name `id`
+   --> src/domain/entities/claim.rs:274:5
+    |
+230 |     pub fn id(&self) -> Uuid {
+    |     ------------------------ other definition for `id`
+...
+274 |     pub fn id(&self) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `id`
+
+error[E0592]: duplicate definitions with name `match_id`
+   --> src/domain/entities/claim.rs:278:5
+    |
+234 |     pub fn match_id(&self) -> Uuid {
+    |     ------------------------------ other definition for `match_id`
+...
+278 |     pub fn match_id(&self) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `match_id`
+
+error[E0592]: duplicate definitions with name `post_id`
+   --> src/domain/entities/claim.rs:282:5
+    |
+238 |     pub fn post_id(&self) -> Uuid {
+    |     ----------------------------- other definition for `post_id`
+...
+282 |     pub fn post_id(&self) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `post_id`
+
+error[E0592]: duplicate definitions with name `claimer_id`
+   --> src/domain/entities/claim.rs:286:5
+    |
+242 |     pub fn claimer_id(&self) -> &str {
+    |     -------------------------------- other definition for `claimer_id`
+...
+286 |     pub fn claimer_id(&self) -> &str {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `claimer_id`
+
+error[E0592]: duplicate definitions with name `reporter_id`
+   --> src/domain/entities/claim.rs:290:5
+    |
+246 |     pub fn reporter_id(&self) -> &str {
+    |     --------------------------------- other definition for `reporter_id`
+...
+290 |     pub fn reporter_id(&self) -> &str {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `reporter_id`
+
+error[E0592]: duplicate definitions with name `claim_message`
+   --> src/domain/entities/claim.rs:294:5
+    |
+250 |     pub fn claim_message(&self) -> Option<&str> {
+    |     ------------------------------------------- other definition for `claim_message`
+...
+294 |     pub fn claim_message(&self) -> &Option<String> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `claim_message`
+
+error[E0592]: duplicate definitions with name `status`
+   --> src/domain/entities/claim.rs:298:5
+    |
+254 |     pub fn status(&self) -> &ClaimStatus {
+    |     ------------------------------------ other definition for `status`
+...
+298 |     pub fn status(&self) -> &ClaimStatus {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `status`
+
+error[E0592]: duplicate definitions with name `created_at`
+   --> src/domain/entities/claim.rs:302:5
+    |
+258 |     pub fn created_at(&self) -> DateTime<Utc> {
+    |     ----------------------------------------- other definition for `created_at`
+...
+302 |     pub fn created_at(&self) -> DateTime<Utc> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `created_at`
+
+error[E0592]: duplicate definitions with name `updated_at`
+   --> src/domain/entities/claim.rs:306:5
+    |
+262 |     pub fn updated_at(&self) -> DateTime<Utc> {
+    |     ----------------------------------------- other definition for `updated_at`
+...
+306 |     pub fn updated_at(&self) -> DateTime<Utc> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `updated_at`
+
+error[E0592]: duplicate definitions with name `resolved_at`
+   --> src/domain/entities/claim.rs:310:5
+    |
+266 |     pub fn resolved_at(&self) -> Option<DateTime<Utc>> {
+    |     -------------------------------------------------- other definition for `resolved_at`
+...
+310 |     pub fn resolved_at(&self) -> Option<DateTime<Utc>> {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `resolved_at`
+
+error[E0592]: duplicate definitions with name `from_db`
+   --> src/domain/entities/claim.rs:314:5
+    |
+ 57 | /     pub fn from_db(
+ 58 | |         id: Uuid,
+ 59 | |         match_id: Uuid,
+ 60 | |         post_id: Uuid,
+...   |
+ 67 | |         resolved_at: Option<DateTime<Utc>>,
+ 68 | |     ) -> Self {
+    | |_____________- other definition for `from_db`
+...
+314 | /     pub fn from_db(
+315 | |         id: Uuid,
+316 | |         match_id: Uuid,
+317 | |         post_id: Uuid,
+...   |
+324 | |         resolved_at: Option<DateTime<Utc>>,
+325 | |     ) -> Self {
+    | |_____________^ duplicate definitions for `from_db`
+
+error[E0592]: duplicate definitions with name `id`
+   --> src/domain/entities/match_entity.rs:292:5
+    |
+232 |     pub fn id(&self) -> Uuid {
+    |     ------------------------ other definition for `id`
+...
+292 |     pub fn id(&self) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `id`
+
+error[E0592]: duplicate definitions with name `lost_post_id`
+   --> src/domain/entities/match_entity.rs:296:5
+    |
+236 |     pub fn lost_post_id(&self) -> Uuid {
+    |     ---------------------------------- other definition for `lost_post_id`
+...
+296 |     pub fn lost_post_id(&self) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `lost_post_id`
+
+error[E0592]: duplicate definitions with name `found_post_id`
+   --> src/domain/entities/match_entity.rs:300:5
+    |
+240 |     pub fn found_post_id(&self) -> Uuid {
+    |     ----------------------------------- other definition for `found_post_id`
+...
+300 |     pub fn found_post_id(&self) -> Uuid {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `found_post_id`
+
+error[E0592]: duplicate definitions with name `reporter_id`
+   --> src/domain/entities/match_entity.rs:304:5
+    |
+244 |     pub fn reporter_id(&self) -> &str {
+    |     --------------------------------- other definition for `reporter_id`
+...
+304 |     pub fn reporter_id(&self) -> &str {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `reporter_id`
+
+error[E0592]: duplicate definitions with name `finder_id`
+   --> src/domain/entities/match_entity.rs:308:5
+    |
+248 |     pub fn finder_id(&self) -> &str {
+    |     ------------------------------- other definition for `finder_id`
+...
+308 |     pub fn finder_id(&self) -> &str {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `finder_id`
+
+error[E0592]: duplicate definitions with name `confidence_score`
+   --> src/domain/entities/match_entity.rs:312:5
+    |
+252 |     pub fn confidence_score(&self) -> ConfidenceScore {
+    |     ------------------------------------------------- other definition for `confidence_score`
+...
+312 |     pub fn confidence_score(&self) -> &ConfidenceScore {
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ duplicate definitions for `confidence_score`
+
+Some errors have detailed explanations: E0277, E0308, E0592, E0599, E0716.
+For more information about an error, try `rustc --explain E0277`.
+warning: `fn-matcher` (lib) generated 17 warnings
+error: could not compile `fn-matcher` (lib) due to 33 previous errors; 17 warnings emitted

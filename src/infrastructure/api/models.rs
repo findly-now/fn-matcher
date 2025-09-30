@@ -119,6 +119,30 @@ pub struct RejectClaimRequest {
     pub reason: Option<String>,
 }
 
+// Contact exchange models
+#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
+pub struct ContactExchangeRequest {
+    #[validate(length(min = 1, message = "User ID is required"))]
+    pub user_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactExchangeResponse {
+    pub match_id: Uuid,
+    pub contact: ContactInfo,
+    pub exchange_id: String,
+    pub expires_at: DateTime<Utc>,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ContactInfo {
+    pub user_id: String,
+    pub email: String,
+    pub phone: Option<String>,
+    pub display_name: Option<String>,
+}
+
 // Query parameters
 #[derive(Debug, Clone, Serialize, Deserialize, Validate)]
 pub struct MatchQueryParams {
@@ -153,6 +177,7 @@ pub struct MatchingStats {
     pub confirmed_matches: i64,
     pub rejected_matches: i64,
     pub expired_matches: i64,
+    pub claimed_matches: i64,
     pub average_confidence: f64,
     pub high_confidence_matches: i64,
     pub matches_last_24h: i64,
@@ -269,7 +294,7 @@ impl From<&crate::domain::entities::Claim> for ClaimResponse {
             post_id: claim.post_id(),
             claimer_id: claim.claimer_id().to_string(),
             reporter_id: claim.reporter_id().to_string(),
-            claim_message: claim.claim_message().clone(),
+            claim_message: claim.claim_message().map(|s| s.to_string()),
             status: claim.status().to_string(),
             created_at: claim.created_at(),
             updated_at: claim.updated_at(),

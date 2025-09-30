@@ -2,7 +2,7 @@ use crate::infrastructure::config::KafkaConfig;
 use crate::infrastructure::kafka::events::{PostClaimedEvent, PostMatchedEvent, MatchExpiredEvent};
 use anyhow::{Context, Result};
 use chrono::Utc;
-use rdkafka::producer::{FutureProducer, FutureRecord};
+use rdkafka::producer::{FutureProducer, FutureRecord, Producer};
 use rdkafka::ClientConfig;
 use std::time::Duration;
 use tracing::{debug, error, info};
@@ -142,9 +142,10 @@ impl KafkaEventProducer {
 
         debug!("Publishing event to topic {}: {}", topic, payload);
 
+        let key = Uuid::new_v4().to_string();
         let record = FutureRecord::to(topic)
             .payload(&payload)
-            .key(&Uuid::new_v4().to_string()); // Use random UUID as key for even distribution
+            .key(&key); // Use random UUID as key for even distribution
 
         match self.producer.send(record, Duration::from_secs(5)).await {
             Ok((partition, offset)) => {
@@ -191,6 +192,40 @@ impl KafkaEventProducer {
         .await
     }
 
+    pub async fn publish_urgent_match_detected(
+        &self,
+        match_entity: &crate::domain::entities::Match,
+    ) -> Result<()> {
+        // Create an urgent version of the match event with high priority metadata
+        let mut event = PostMatchedEvent {
+            id: Uuid::new_v4().to_string(),
+            event_type: "post.matched.urgent".to_string(), // Different event type for urgent matches
+            timestamp: Utc::now(),
+            version: 1,
+            data: crate::infrastructure::kafka::events::PostMatchedData {
+                post_id: match_entity.lost_post_id(),
+                matched_post_id: match_entity.found_post_id(),
+                reporter_id: match_entity.reporter_id().to_string(),
+                matcher_id: match_entity.finder_id().to_string(),
+                confidence_score: match_entity.confidence_score().value(),
+                match_reason: format!("URGENT: {}", match_entity.match_reasons().to_string()),
+            },
+        };
+
+        self.publish_event(&self.config.topics.posts_matching, &event)
+            .await
+            .context("Failed to publish urgent PostMatched event")?;
+
+        info!(
+            "Published URGENT PostMatched event for posts {} and {} with confidence {:.2}",
+            match_entity.lost_post_id(),
+            match_entity.found_post_id(),
+            match_entity.confidence_score().value()
+        );
+
+        Ok(())
+    }
+
     pub async fn publish_claim_submitted(
         &self,
         claim: &crate::domain::entities::Claim,
@@ -199,7 +234,7 @@ impl KafkaEventProducer {
             claim.post_id(),
             claim.reporter_id().to_string(),
             claim.claimer_id().to_string(),
-            claim.claim_message().clone(),
+            claim.claim_message().map(|s| s.to_string()),
         )
         .await
     }
@@ -215,7 +250,7 @@ mod tests {
             brokers: "localhost:9092".to_string(),
             group_id: "test-group".to_string(),
             topics: KafkaTopics {
-                posts_lifecycle: "test.posts.lifecycle".to_string(),
+                posts_events: "test.posts.events".to_string(),
                 media_ai_enrichment: "test.media-ai.enrichment".to_string(),
                 posts_matching: "test.posts.matching".to_string(),
             },

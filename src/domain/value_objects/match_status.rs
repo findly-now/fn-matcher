@@ -8,6 +8,7 @@ pub enum MatchStatus {
     Confirmed,
     Rejected,
     Expired,
+    Claimed,
 }
 
 impl fmt::Display for MatchStatus {
@@ -17,6 +18,7 @@ impl fmt::Display for MatchStatus {
             MatchStatus::Confirmed => write!(f, "confirmed"),
             MatchStatus::Rejected => write!(f, "rejected"),
             MatchStatus::Expired => write!(f, "expired"),
+            MatchStatus::Claimed => write!(f, "claimed"),
         }
     }
 }
@@ -44,11 +46,19 @@ impl MatchStatus {
         matches!(self, MatchStatus::Expired)
     }
 
+    pub fn is_claimed(&self) -> bool {
+        matches!(self, MatchStatus::Claimed)
+    }
+
     pub fn can_confirm(&self) -> bool {
         matches!(self, MatchStatus::Pending)
     }
 
     pub fn can_reject(&self) -> bool {
         matches!(self, MatchStatus::Pending)
+    }
+
+    pub fn can_claim(&self) -> bool {
+        matches!(self, MatchStatus::Confirmed)
     }
 }

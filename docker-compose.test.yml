@@ -4,7 +4,6 @@ name: fn-matcher-e2e
 services:
   postgres:
     image: postgis/postgis:16-3.4
-    platform: linux/amd64
     environment:
       POSTGRES_DB: fn_matcher_test
       POSTGRES_USER: postgres
@@ -28,29 +27,25 @@ services:
       timeout: 5s
       retries: 5
 
-  zookeeper:
-    image: confluentinc/cp-zookeeper:7.4.0
-    platform: linux/amd64
-    environment:
-      ZOOKEEPER_CLIENT_PORT: 2181
-      ZOOKEEPER_TICK_TIME: 2000
-
   kafka:
-    image: confluentinc/cp-kafka:7.4.0
-    platform: linux/amd64
-    depends_on:
-      - zookeeper
+    image: confluentinc/cp-kafka:7.5.0
     ports:
       - "9095:9095"
     environment:
-      KAFKA_BROKER_ID: 1
-      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
-      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:29092,PLAINTEXT_HOST://0.0.0.0:9095
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9095
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      # KRaft mode (no Zookeeper!)
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:29093'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+
+      KAFKA_LISTENERS: 'PLAINTEXT://kafka:29092,CONTROLLER://kafka:29093,PLAINTEXT_HOST://0.0.0.0:9095'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9095'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT'
+
+      KAFKA_LOG_DIRS: '/tmp/kraft-combined-logs'
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
 
   fn-matcher:
     build:
@@ -60,7 +55,7 @@ services:
       - SERVER_PORT=8003
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/fn_matcher_test
       - REDIS_URL=redis://redis:6379
-      - KAFKA_BROKERS=kafka:29092
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
       - KAFKA_GROUP_ID=fn-matcher-e2e
       - RUST_LOG=fn_matcher=debug,tower_http=debug
     ports:
@@ -87,7 +82,7 @@ services:
     environment:
       - FN_MATCHER_URL=http://fn-matcher:8003
       - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/fn_matcher_test
-      - KAFKA_BROKERS=kafka:29092
+      - KAFKA_BOOTSTRAP_SERVERS=kafka:29092
     depends_on:
       fn-matcher:
         condition: service_healthy

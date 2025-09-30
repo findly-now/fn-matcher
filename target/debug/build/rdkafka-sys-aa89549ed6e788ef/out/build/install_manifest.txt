@@ -1,0 +1,13 @@
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/cmake/RdKafka/RdKafkaConfig.cmake
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/cmake/RdKafka/RdKafkaConfigVersion.cmake
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/cmake/RdKafka/FindLZ4.cmake
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/cmake/RdKafka/RdKafkaTargets.cmake
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/cmake/RdKafka/RdKafkaTargets-debug.cmake
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/share/licenses/librdkafka/LICENSES.txt
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/pkgconfig/rdkafka-static.pc
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/librdkafka.a
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/include/librdkafka/rdkafka.h
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/include/librdkafka/rdkafka_mock.h
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/pkgconfig/rdkafka++-static.pc
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/lib/librdkafka++.a
+/Users/jsarabia/IdeaProjects/Jsarabia/findly-now/fn-matcher/target/debug/build/rdkafka-sys-aa89549ed6e788ef/out/include/librdkafka/rdkafkacpp.h

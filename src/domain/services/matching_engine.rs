@@ -1,7 +1,8 @@
 use crate::domain::entities::{Match, MatchError};
 use crate::domain::errors::RepositoryError;
-use crate::domain::services::{PostMetadata, SimilarityScorer, SimilarityScore};
+use crate::domain::services::{PostMetadata, SimilarityScorer, SimilarityScore, MatchQualityEvaluator, MatchAction, MatchQuality};
 use crate::domain::value_objects::ConfidenceScore;
+use crate::infrastructure::config::ConfidenceThresholds;
 use async_trait::async_trait;
 use std::collections::HashMap;
 use uuid::Uuid;
@@ -68,18 +69,27 @@ pub trait PostRepository: Send + Sync {
         radius_meters: f64,
     ) -> Result<Vec<PostMetadata>, RepositoryError>;
     async fn get_post_by_id(&self, id: &str) -> Result<Option<PostMetadata>, RepositoryError>;
+    async fn get_by_id(&self, id: Uuid) -> Result<Option<PostMetadata>, RepositoryError>;
 }
 
 #[async_trait]
 pub trait MatchRepository: Send + Sync {
     async fn save_match(&self, match_entity: &Match) -> Result<(), RepositoryError>;
+    async fn save(&self, match_entity: &Match) -> Result<(), RepositoryError>;
     async fn get_existing_matches_for_posts(&self, post_ids: &[Uuid]) -> Result<Vec<Match>, RepositoryError>;
     async fn get_match_by_id(&self, match_id: &Uuid) -> Result<Option<Match>, RepositoryError>;
+    async fn get_by_id(&self, match_id: Uuid) -> Result<Option<Match>, RepositoryError>;
+    async fn get_by_status(&self, status: crate::domain::value_objects::MatchStatus) -> Result<Vec<Match>, RepositoryError>;
+    async fn get_by_post_id(&self, post_id: Uuid) -> Result<Vec<Match>, RepositoryError>;
+    async fn list_recent(&self, limit: usize) -> Result<Vec<Match>, RepositoryError>;
+    async fn save_claim(&self, claim: &crate::domain::entities::Claim) -> Result<(), RepositoryError>;
+    async fn get_claims_for_match(&self, match_id: Uuid) -> Result<Vec<crate::domain::entities::Claim>, RepositoryError>;
 }
 
 pub struct MatchingEngine {
     similarity_scorer: SimilarityScorer,
     matching_rules: HashMap<String, MatchingRule>,
+    quality_evaluator: MatchQualityEvaluator,
 }
 
 impl MatchingEngine {
@@ -90,6 +100,7 @@ impl MatchingEngine {
         Self {
             similarity_scorer: SimilarityScorer::default(),
             matching_rules: rules,
+            quality_evaluator: MatchQualityEvaluator::default(),
         }
     }
 
@@ -102,6 +113,7 @@ impl MatchingEngine {
         Self {
             similarity_scorer: SimilarityScorer::default(),
             matching_rules: rule_map,
+            quality_evaluator: MatchQualityEvaluator::default(),
         }
     }
 
@@ -122,6 +134,40 @@ impl MatchingEngine {
                 temporal_weight,
             ),
             matching_rules: rules,
+            quality_evaluator: MatchQualityEvaluator::default(),
+        }
+    }
+
+    pub fn with_thresholds(thresholds: ConfidenceThresholds) -> Self {
+        let mut rules = HashMap::new();
+        rules.insert("default".to_string(), MatchingRule::default());
+
+        Self {
+            similarity_scorer: SimilarityScorer::default(),
+            matching_rules: rules,
+            quality_evaluator: MatchQualityEvaluator::new(thresholds),
+        }
+    }
+
+    pub fn with_weights_and_thresholds(
+        location_weight: f64,
+        visual_weight: f64,
+        text_weight: f64,
+        temporal_weight: f64,
+        thresholds: ConfidenceThresholds,
+    ) -> Self {
+        let mut rules = HashMap::new();
+        rules.insert("default".to_string(), MatchingRule::default());
+
+        Self {
+            similarity_scorer: SimilarityScorer::new(
+                location_weight,
+                visual_weight,
+                text_weight,
+                temporal_weight,
+            ),
+            matching_rules: rules,
+            quality_evaluator: MatchQualityEvaluator::new(thresholds),
         }
     }
 
@@ -130,7 +176,7 @@ impl MatchingEngine {
         post: &PostMetadata,
         post_repo: &dyn PostRepository,
         match_repo: &dyn MatchRepository,
-    ) -> Result<Vec<Match>, MatchingError> {
+    ) -> Result<Vec<(Match, MatchAction)>, MatchingError> {
         let candidates = if self.is_lost_post(post) {
             self.find_found_post_candidates(post, post_repo).await?
         } else {
@@ -153,20 +199,21 @@ impl MatchingEngine {
 
         let filtered_candidates = self.filter_existing_matches(candidates, &existing_matches);
 
-        let mut matches = Vec::new();
+        let mut matches_with_actions = Vec::new();
         for candidate in filtered_candidates {
-            if let Some(match_entity) = self.evaluate_candidate(candidate)? {
-                matches.push(match_entity);
+            if let Some((match_entity, action)) = self.evaluate_candidate(candidate)? {
+                matches_with_actions.push((match_entity, action));
             }
         }
 
-        matches.sort_by(|a, b| {
-            b.confidence_score().value()
-                .partial_cmp(&a.confidence_score().value())
+        // Sort by confidence score (highest first)
+        matches_with_actions.sort_by(|a, b| {
+            b.0.confidence_score().value()
+                .partial_cmp(&a.0.confidence_score().value())
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
 
-        Ok(matches)
+        Ok(matches_with_actions)
     }
 
     async fn find_lost_post_candidates(
@@ -229,7 +276,7 @@ impl MatchingEngine {
         Ok(candidates)
     }
 
-    fn evaluate_candidate(&self, candidate: MatchCandidate) -> Result<Option<Match>, MatchingError> {
+    fn evaluate_candidate(&self, candidate: MatchCandidate) -> Result<Option<(Match, MatchAction)>, MatchingError> {
         for rule in self.matching_rules.values() {
             if !rule.enabled {
                 continue;
@@ -237,6 +284,14 @@ impl MatchingEngine {
 
             if !self.passes_rule(&candidate, rule) {
                 continue;
+            }
+
+            // Evaluate match quality using the confidence thresholds
+            let action = self.quality_evaluator.evaluate_match(&candidate.similarity.overall_score);
+
+            // Only proceed if the match should be stored
+            if !action.should_store {
+                return Ok(None);
             }
 
             let lost_post_id = Uuid::parse_str(&candidate.lost_post.id)
@@ -257,7 +312,7 @@ impl MatchingEngine {
                 candidate.similarity.match_reasons,
             );
 
-            return Ok(Some(match_entity));
+            return Ok(Some((match_entity, action)));
         }
 
         Ok(None)
@@ -308,7 +363,8 @@ impl MatchingEngine {
 
     fn is_lost_post(&self, post: &PostMetadata) -> bool {
         let content = format!("{} {}", post.title, post.description).to_lowercase();
-        content.contains("lost") || content.contains("missing")
+        content.contains("lost") || content.contains("missing") || content.contains("misplaced") ||
+        content.contains("looking for") || content.contains("searching for") || content.contains("can't find")
     }
 
     fn get_max_search_radius(&self) -> f64 {
@@ -344,11 +400,71 @@ impl MatchingEngine {
     pub fn list_rules(&self) -> Vec<&MatchingRule> {
         self.matching_rules.values().collect()
     }
+
+    /// Get match quality for a given confidence score
+    pub fn get_match_quality(&self, confidence: &ConfidenceScore) -> MatchQuality {
+        self.quality_evaluator.get_match_category(confidence)
+    }
+
+    /// Determine if a match requires immediate notification
+    pub fn requires_immediate_notification(&self, confidence: &ConfidenceScore) -> bool {
+        self.quality_evaluator.requires_immediate_action(confidence)
+    }
+
+    /// Get user-facing description for match quality
+    pub fn get_match_description(&self, confidence: &ConfidenceScore) -> String {
+        self.quality_evaluator.get_user_facing_description(confidence)
+    }
+
+    /// Get recommended action for a user based on match confidence
+    pub fn get_recommended_action(&self, confidence: &ConfidenceScore) -> String {
+        self.quality_evaluator.get_recommended_user_action(confidence)
+    }
+
+    /// Estimate false positive rate for a match
+    pub fn estimate_false_positive_rate(&self, confidence: &ConfidenceScore) -> f64 {
+        self.quality_evaluator.estimate_false_positive_rate(confidence)
+    }
 }
 
 impl Default for MatchingEngine {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+/// Result of a matching operation including both the match and recommended action
+#[derive(Debug, Clone)]
+pub struct MatchResult {
+    pub match_entity: Match,
+    pub action: MatchAction,
+    pub explanations: Vec<String>,
+}
+
+impl MatchResult {
+    pub fn new(match_entity: Match, action: MatchAction) -> Self {
+        let explanations = vec![
+            format!("Confidence: {:.2}%", match_entity.confidence_score().value() * 100.0),
+            action.reason.clone(),
+        ];
+
+        Self {
+            match_entity,
+            action,
+            explanations,
+        }
+    }
+
+    pub fn should_notify_user(&self) -> bool {
+        self.action.should_notify
+    }
+
+    pub fn should_surface_in_ui(&self) -> bool {
+        self.action.should_surface
+    }
+
+    pub fn priority_level(&self) -> u8 {
+        self.action.priority_level
     }
 }
 
