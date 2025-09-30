@@ -1,8 +1,0 @@
-/app/target/debug/deps/libpercent_encoding-b53c987173e7628e.rmeta: /usr/local/cargo/registry/src/index.crates.io-6f17d22bba15001f/percent-encoding-2.3.2/src/lib.rs /usr/local/cargo/registry/src/index.crates.io-6f17d22bba15001f/percent-encoding-2.3.2/src/ascii_set.rs
-
-/app/target/debug/deps/libpercent_encoding-b53c987173e7628e.rlib: /usr/local/cargo/registry/src/index.crates.io-6f17d22bba15001f/percent-encoding-2.3.2/src/lib.rs /usr/local/cargo/registry/src/index.crates.io-6f17d22bba15001f/percent-encoding-2.3.2/src/ascii_set.rs
-
-/app/target/debug/deps/percent_encoding-b53c987173e7628e.d: /usr/local/cargo/registry/src/index.crates.io-6f17d22bba15001f/percent-encoding-2.3.2/src/lib.rs /usr/local/cargo/registry/src/index.crates.io-6f17d22bba15001f/percent-encoding-2.3.2/src/ascii_set.rs
-
-/usr/local/cargo/registry/src/index.crates.io-6f17d22bba15001f/percent-encoding-2.3.2/src/lib.rs:
-/usr/local/cargo/registry/src/index.crates.io-6f17d22bba15001f/percent-encoding-2.3.2/src/ascii_set.rs:
